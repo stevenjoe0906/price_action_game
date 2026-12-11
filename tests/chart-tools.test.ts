@@ -55,11 +55,18 @@ test("drawing toolbar places, previews, edits, hides, deletes, undoes, and measu
       setVisibleLogicalRange: () => {},
     }),
   } as unknown as IChartApi;
+  let magnetBars: {
+    time: number;
+    open: number;
+    high: number;
+    low: number;
+    close: number;
+  }[] = [];
   const series = {
     coordinateToPrice: (y: number) => 100 - y / 10,
     priceToCoordinate: (p: number) => (100 - p) * 10,
     priceScale: () => ({ applyOptions: () => {} }),
-    data: () => [],
+    data: () => magnetBars,
   } as unknown as ISeriesApi<"Candlestick">;
   const button = (name: string) => {
     const b = [...host.querySelectorAll("button")].find(
@@ -106,6 +113,7 @@ test("drawing toolbar places, previews, edits, hides, deletes, undoes, and measu
         createElement(ChartDrawings, {
           chart,
           series,
+          candles: magnetBars,
           textScale: 1,
           onInteract: () => {
             pauses++;
@@ -316,6 +324,7 @@ test("drawing toolbar places, previews, edits, hides, deletes, undoes, and measu
         createElement(ChartDrawings, {
           chart,
           series,
+          candles: magnetBars,
           textScale: 1,
           revealFactor: 0.01,
           onInteract: () => {
@@ -352,6 +361,79 @@ test("drawing toolbar places, previews, edits, hides, deletes, undoes, and measu
       host.querySelectorAll('[data-kind="fib"]').length,
       2,
       "Escape discards an unfinished retracement",
+    );
+    // Exercise snapping through the same pointer handlers as mouse/touch drawing.
+    magnetBars.push(
+      ...Array.from({ length: 60 }, (_, time) => ({
+        time,
+        open: 80,
+        high: 90,
+        low: 60,
+        close: 70,
+      })),
+    );
+    const mode = host.querySelector<HTMLSelectElement>(
+      '[aria-label="Drawing magnet mode"]',
+    )!;
+    const setMode = (value: string) =>
+      act(() => {
+        mode.value = value;
+        mode.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+      });
+    setMode("weak");
+    click("Trendline");
+    pointer(svg, "pointerdown", 102, 102);
+    pointer(svg, "pointermove", 202, 202);
+    assert.ok(host.querySelector(".drawing-snap-target"));
+    pointer(svg, "pointerup", 202, 202);
+    let snappedLine = host.querySelector(".drawing-shape.selected line")!;
+    assert.equal(snappedLine.getAttribute("x1"), "100");
+    assert.equal(snappedLine.getAttribute("y1"), "100");
+    assert.equal(snappedLine.getAttribute("x2"), "200");
+    assert.equal(snappedLine.getAttribute("y2"), "200");
+    pointer(endpoint("to"), "pointerdown", 200, 200);
+    pointer(svg, "pointermove", 302, 302);
+    pointer(svg, "pointerup", 302, 302);
+    snappedLine = host.querySelector(".drawing-shape.selected line")!;
+    assert.equal(snappedLine.getAttribute("x2"), "300");
+    assert.equal(snappedLine.getAttribute("y2"), "300");
+    // Translating the drawing snaps its first anchor and preserves the vector.
+    pointer(snappedLine, "pointerdown", 200, 200);
+    pointer(svg, "pointermove", 242, 202);
+    pointer(svg, "pointerup", 242, 202);
+    snappedLine = host.querySelector(".drawing-shape.selected line")!;
+    assert.equal(snappedLine.getAttribute("x1"), "140");
+    assert.equal(snappedLine.getAttribute("y1"), "100");
+    assert.equal(snappedLine.getAttribute("x2"), "340");
+    assert.equal(snappedLine.getAttribute("y2"), "300");
+    setMode("strong");
+    click("Horizontal line");
+    pointer(svg, "pointerdown", 102, 360);
+    assert.equal(
+      host.querySelector(".drawing-shape.selected line")!.getAttribute("y1"),
+      "400",
+    );
+    setMode("off");
+    click("Horizontal line");
+    pointer(svg, "pointerdown", 102, 360);
+    assert.equal(
+      host.querySelector(".drawing-shape.selected line")!.getAttribute("y1"),
+      "360",
+    );
+    click("Horizontal line");
+    const modified = new dom.window.MouseEvent("pointerdown", {
+      bubbles: true,
+      cancelable: true,
+      clientX: 102,
+      clientY: 360,
+      button: 0,
+      ctrlKey: true,
+    });
+    Object.defineProperty(modified, "pointerId", { value: 1 });
+    act(() => svg.dispatchEvent(modified));
+    assert.equal(
+      host.querySelector(".drawing-shape.selected line")!.getAttribute("y1"),
+      "400",
     );
     click("Trendline");
     pointer(svg, "pointerdown", 50, 50);

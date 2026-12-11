@@ -3253,3 +3253,36 @@ select {
   background: var(--panel);
   border-radius: 3px;
 }
+
+.drawing-magnet {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  min-height: 36px;
+  flex-shrink: 0;
+  color: var(--text-secondary);
+  border-radius: 5px;
+}
+.drawing-magnet.active {
+  color: var(--drawing-blue);
+  background: var(--panel);
+}
+.drawing-magnet span {
+  position: absolute;
+  bottom: 0;
+  right: 2px;
+  font-size: 9px;
+}
+.drawing-magnet select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.drawing-magnet:focus-within {
+  outline: 2px solid var(--drawing-blue);
+}

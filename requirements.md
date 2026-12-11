@@ -126,3 +126,7 @@ This specification incorporates the decisions agreed on October 20, 2026. The im
 - Use one compact statistics row labeled Progress, Balance, PnL, uPnL, Win rate, Trades, Fees. Remove the progress bar and horizontally scroll the row on narrow screens.
 - Allow vertical and horizontal plot dragging from the first drag without manually dragging the price axis. Reset view restores automatic fitting.
 - On touch, a plot tap shows persistent price/bar crosshairs and changes dragging to crosshair inspection. A second tap hides the guides and restores ordinary panning. Keep drawing/order editing, mouse crosshairs, and multi-touch gestures separate from tap detection.
+
+## Drawing magnet
+
+Provide Off (default), Weak, and Strong modes in the drawing toolbar. Weak snaps within 12 screen pixels; Strong selects the nearest visible OHLC value of the candle nearest the pointer horizontally. Use only revealed candle data in the price pane. Apply snapping to all drawing tools during creation and anchor editing; translate whole drawings without changing their shape. Show a ring at the snapped anchor. Ctrl/Command temporarily toggles snapping (Strong when Off). Leave empty chart space unsnapped. Indicator snapping is outside this feature's scope.
