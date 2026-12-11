@@ -191,6 +191,7 @@ The free chart includes a custom drawing toolbar built on Lightweight Charts. It
 - **Cursor/select**, **trendline**, **ray**, **horizontal line**, **vertical line**, **rectangle**, and **price-range ruler**.
 - Drag to draw, or click the first point and then the endpoint. Horizontal/vertical lines need one click. The ruler displays signed price change, percentage change, and bar distance in real time.
 - Select a drawing to drag it; drag its endpoint handles to resize. Annotations store logical chart positions and prices so they remain aligned during pan, zoom, resizing, and replay. Drawing interactions pause playback.
+- Hold **Shift** while placing a trendline endpoint or resizing either endpoint to constrain it horizontally or vertically, choosing the closer direction in screen pixels. Works with drag and two-click placement. Pressing or releasing Shift updates the preview immediately; release it for free placement. The axis constraint takes priority over magnet snapping.
 - Choose a drawing color, hide/show annotations, undo/redo, delete a selected annotation, or clear all drawings. Clearing can be undone. Ctrl/Cmd+Z undoes; Ctrl/Cmd+Shift+Z redoes; Delete/Backspace removes the selected drawing. Escape cancels unfinished drawing/editing or clears selection.
 - Reset View restores automatic price scaling and the latest 110 candles. The chart-header width icon toggles the right pane.
 

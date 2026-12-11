@@ -40,6 +40,10 @@ type Props = {
   onNavigationLock?: (locked: boolean) => void;
 };
 type Tool = "cursor" | DrawingKind;
+type PointerPosition = Pick<
+  ReactPointerEvent<SVGElement>,
+  "clientX" | "clientY" | "ctrlKey" | "metaKey" | "shiftKey"
+>;
 type Edit = {
   original: Drawing;
   start: DrawingPoint;
@@ -113,15 +117,23 @@ export default function ChartDrawings({
   const svg = useRef<SVGSVGElement>(null);
   const down = useRef<{ x: number; y: number; pointer: number } | null>(null);
   const nextId = useRef(1);
+  const lastPointer = useRef<PointerPosition | null>(null);
+  const refreshShift = useRef<(event: KeyboardEvent) => void>(() => {});
   const live = useRef({ tool, selected, draft, edit, history });
   live.current = { tool, selected, draft, edit, history };
   const callbacks = useRef(onInteract);
   callbacks.current = onInteract;
+  const rememberPointer = (event: PointerPosition) => {
+    lastPointer.current = {
+      clientX: event.clientX,
+      clientY: event.clientY,
+      ctrlKey: event.ctrlKey,
+      metaKey: event.metaKey,
+      shiftKey: event.shiftKey,
+    };
+  };
   const size = chart?.paneSize() ?? { width: 0, height: 0 };
-  const point = (
-    event: ReactPointerEvent<SVGElement>,
-    snap = true,
-  ): DrawingPoint | null => {
+  const point = (event: PointerPosition, snap = true): DrawingPoint | null => {
     if (!svg.current || !chart || !series) return null;
     const bounds = svg.current.getBoundingClientRect();
     const x = Math.max(0, Math.min(size.width, event.clientX - bounds.left));
@@ -136,9 +148,12 @@ export default function ChartDrawings({
     )
       return null;
     const raw = { logical, price };
-    return snap ? snapped(raw, event) : raw;
+    if (!snap) return raw;
+    return draft?.kind === "trend"
+      ? trendPoint(draft.from, raw, event)
+      : snapped(raw, event);
   };
-  const snapped = (raw: DrawingPoint, event: ReactPointerEvent<SVGElement>) => {
+  const snapped = (raw: DrawingPoint, event: PointerPosition) => {
     const mode =
       event.ctrlKey || event.metaKey
         ? magnet === "off"
@@ -160,7 +175,30 @@ export default function ChartDrawings({
       y = series?.priceToCoordinate(p.price);
     return x == null || y == null ? null : { x, y };
   };
+  const trendPoint = (
+    anchor: DrawingPoint,
+    raw: DrawingPoint,
+    event: PointerPosition,
+  ) => {
+    const target = snapped(raw, event);
+    if (!event.shiftKey) return target;
+    const a = screen(anchor),
+      b = screen(raw);
+    if (!a || !b) return target;
+    const constrained =
+      Math.abs(b.x - a.x) >= Math.abs(b.y - a.y)
+        ? { ...target, price: anchor.price }
+        : { ...target, logical: anchor.logical };
+    // Axis locking takes precedence over OHLC attraction; keep the ring truthful.
+    if (
+      constrained.logical !== target.logical ||
+      constrained.price !== target.price
+    )
+      setSnapTarget(null);
+    return constrained;
+  };
   const cancel = () => {
+    lastPointer.current = null;
     releasePointer();
     setSnapTarget(null);
     setDragging(false);
@@ -233,6 +271,7 @@ export default function ChartDrawings({
       )
         return;
       const current = live.current;
+      if (event.key === "Shift") refreshShift.current(event);
       if (
         event.key === "Escape" &&
         (current.tool !== "cursor" ||
@@ -263,10 +302,15 @@ export default function ChartDrawings({
     const blur = () => {
       if (live.current.edit || live.current.draft) cancel();
     };
+    const keyup = (event: KeyboardEvent) => {
+      if (event.key === "Shift") refreshShift.current(event);
+    };
     window.addEventListener("keydown", key);
+    window.addEventListener("keyup", keyup);
     window.addEventListener("blur", blur);
     return () => {
       window.removeEventListener("keydown", key);
+      window.removeEventListener("keyup", keyup);
       window.removeEventListener("blur", blur);
     };
   }, []);
@@ -284,6 +328,7 @@ export default function ChartDrawings({
     return () => surface?.removeEventListener("pointerdown", deselect);
   }, []);
   const finish = (drawing: Drawing) => {
+    lastPointer.current = null;
     releasePointer();
     setSnapTarget(null);
     setDragging(false);
@@ -295,6 +340,7 @@ export default function ChartDrawings({
   };
   const start = (event: ReactPointerEvent<SVGSVGElement>) => {
     if (event.button !== 0 || tool === "cursor" || down.current) return;
+    rememberPointer(event);
     const p = point(event);
     if (!p) return;
     event.preventDefault();
@@ -332,18 +378,23 @@ export default function ChartDrawings({
   const editAt = (
     current: Edit,
     p: DrawingPoint,
-    event: ReactPointerEvent<SVGElement>,
+    event: PointerPosition,
   ): Drawing => {
     const handle = current.handle === "move" ? "from" : current.handle;
     const original = current.original[handle];
     if (!original) return current.original;
-    const target = snapped(
-      {
-        logical: original.logical + (p.logical - current.start.logical),
-        price: original.price + (p.price - current.start.price),
-      },
-      event,
-    );
+    const raw = {
+      logical: original.logical + (p.logical - current.start.logical),
+      price: original.price + (p.price - current.start.price),
+    };
+    const target =
+      current.original.kind === "trend" && current.handle !== "move"
+        ? trendPoint(
+            current.original[handle === "from" ? "to" : "from"],
+            raw,
+            event,
+          )
+        : snapped(raw, event);
     if (current.handle === "move")
       return moveDrawing(current.original, original, target);
     return { ...current.original, [current.handle]: target };
@@ -352,10 +403,7 @@ export default function ChartDrawings({
     drawing.from.price > 0 &&
     drawing.to.price > 0 &&
     (!drawing.third || drawing.third.price > 0);
-  const move = (event: ReactPointerEvent<SVGSVGElement>) => {
-    if (tool === "cursor" && !edit) return;
-    if (down.current && event.pointerId !== down.current.pointer) return;
-    if (down.current) event.preventDefault();
+  const updatePreview = (event: PointerPosition) => {
     const p = point(event, !edit);
     if (!p) return;
     if (edit) {
@@ -367,6 +415,35 @@ export default function ChartDrawings({
           ? { ...draft, third: p }
           : { ...draft, to: p },
       );
+  };
+  const move = (event: ReactPointerEvent<SVGSVGElement>) => {
+    if (tool === "cursor" && !edit) return;
+    if (down.current && event.pointerId !== down.current.pointer) return;
+    if (down.current) event.preventDefault();
+    rememberPointer(event);
+    updatePreview(event);
+  };
+  refreshShift.current = (event) => {
+    if (!lastPointer.current || document.querySelector('[role="dialog"]'))
+      return;
+    if (
+      event.target instanceof HTMLElement &&
+      (["INPUT", "SELECT", "TEXTAREA"].includes(event.target.tagName) ||
+        event.target.isContentEditable)
+    )
+      return;
+    if (
+      draft?.kind !== "trend" &&
+      !(edit?.original.kind === "trend" && edit.handle !== "move")
+    )
+      return;
+    updatePreview({
+      clientX: lastPointer.current.clientX,
+      clientY: lastPointer.current.clientY,
+      ctrlKey: event.ctrlKey,
+      metaKey: event.metaKey,
+      shiftKey: event.type === "keydown",
+    });
   };
   const up = (event: ReactPointerEvent<SVGSVGElement>) => {
     if (!down.current || event.pointerId !== down.current.pointer) return;
@@ -384,6 +461,7 @@ export default function ChartDrawings({
       if (moved && validAnchors(result))
         dispatch({ type: "update", drawing: result });
       setEdit(null);
+      lastPointer.current = null;
       setSnapTarget(null);
     } else if (draft && moved) {
       const p = point(event) ?? draft.to;
@@ -398,6 +476,7 @@ export default function ChartDrawings({
     handle: Edit["handle"],
   ) => {
     if (tool !== "cursor" || event.button !== 0 || down.current) return;
+    rememberPointer(event);
     const p = point(event, false);
     if (!p || !svg.current) return;
     if (
@@ -886,7 +965,10 @@ export default function ChartDrawings({
               : draft
                 ? "click the endpoint"
                 : "drag, or click two points"}{" "}
-          <span>Esc to cancel</span>
+          <span>
+            {tool === "trend" ? "Hold Shift: horizontal / vertical · " : ""}Esc
+            to cancel
+          </span>
         </div>
       )}
     </>

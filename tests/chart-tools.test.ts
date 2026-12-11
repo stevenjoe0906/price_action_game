@@ -82,6 +82,7 @@ test("drawing toolbar places, previews, edits, hides, deletes, undoes, and measu
     x: number,
     y: number,
     pointerId = 1,
+    options: MouseEventInit = {},
   ) => {
     const event = new dom.window.MouseEvent(type, {
       bubbles: true,
@@ -89,6 +90,7 @@ test("drawing toolbar places, previews, edits, hides, deletes, undoes, and measu
       clientX: x,
       clientY: y,
       button: 0,
+      ...options,
     });
     Object.defineProperties(event, {
       pointerId: { value: pointerId },
@@ -569,6 +571,87 @@ test("drawing toolbar places, previews, edits, hides, deletes, undoes, and measu
       assert.equal(Number(anchor.getAttribute("cy")), y);
     }
     setMode("off");
+    const selectedLine = () =>
+      host.querySelector(".drawing-shape.selected line")!;
+    const lineCoordinate = (axis: string) =>
+      Number(selectedLine().getAttribute(axis));
+    const shift = (type: "keydown" | "keyup") =>
+      act(() =>
+        dom.window.dispatchEvent(
+          new dom.window.KeyboardEvent(type, {
+            key: "Shift",
+            shiftKey: type === "keydown",
+            bubbles: true,
+          }),
+        ),
+      );
+    // Shift can toggle a stationary draft without needing another pointer move.
+    click("Trendline");
+    pointer(svg, "pointerdown", 100, 100);
+    pointer(svg, "pointermove", 200, 130);
+    assert.equal(lineCoordinate("y2"), 130);
+    shift("keydown");
+    assert.equal(lineCoordinate("y2"), 100);
+    shift("keyup");
+    assert.equal(lineCoordinate("y2"), 130);
+    shift("keydown");
+    pointer(svg, "pointerup", 200, 130, 1, { shiftKey: true });
+    assert.equal(lineCoordinate("x2"), 200);
+    assert.equal(lineCoordinate("y2"), 100);
+    shift("keyup");
+    // Shift during endpoint edits constrains against the fixed opposite endpoint.
+    pointer(endpoint("to"), "pointerdown", 200, 100);
+    pointer(svg, "pointermove", 115, 280, 1, { shiftKey: true });
+    pointer(svg, "pointerup", 115, 280, 1, { shiftKey: true });
+    assert.equal(lineCoordinate("x1"), 100);
+    assert.equal(lineCoordinate("x2"), 100);
+    assert.equal(lineCoordinate("y2"), 280);
+    click("Undo drawing");
+    const lastLine = () =>
+      [...host.querySelectorAll(".drawing-shape")]
+        .at(-1)!
+        .querySelector("line")!;
+    assert.equal(Number(lastLine().getAttribute("x2")), 200);
+    assert.equal(Number(lastLine().getAttribute("y2")), 100);
+    // Two-click placement supports the vertical constraint too.
+    click("Trendline");
+    pointer(svg, "pointerdown", 200, 100);
+    pointer(svg, "pointerup", 200, 100);
+    pointer(svg, "pointermove", 220, 250, 1, { shiftKey: true });
+    assert.equal(lineCoordinate("x2"), 200);
+    pointer(svg, "pointerdown", 220, 250, 1, { shiftKey: true });
+    assert.equal(lineCoordinate("x2"), 200);
+    assert.equal(lineCoordinate("y2"), 250);
+    // Releasing Shift before completing leaves the final point unconstrained.
+    click("Trendline");
+    pointer(svg, "pointerdown", 100, 100);
+    pointer(svg, "pointermove", 200, 130, 1, { shiftKey: true });
+    assert.equal(lineCoordinate("y2"), 100);
+    shift("keyup");
+    pointer(svg, "pointerup", 200, 130);
+    assert.equal(lineCoordinate("y2"), 130);
+    // Strong magnet may change price, but must never break the horizontal lock.
+    setMode("strong");
+    click("Trendline");
+    pointer(svg, "pointerdown", 100, 100);
+    pointer(svg, "pointermove", 260, 145, 1, { shiftKey: true });
+    pointer(svg, "pointerup", 260, 145, 1, { shiftKey: true });
+    assert.equal(lineCoordinate("y2"), 100);
+    setMode("off");
+    // Axis choice uses pixel distance, even if price and time scales differ.
+    const project = series.priceToCoordinate;
+    const inverse = series.coordinateToPrice;
+    series.priceToCoordinate = ((p: number) =>
+      (100 - p) * 100) as typeof project;
+    series.coordinateToPrice = ((y: number) => 100 - y / 100) as typeof inverse;
+    click("Trendline");
+    pointer(svg, "pointerdown", 100, 100);
+    pointer(svg, "pointermove", 120, 300, 1, { shiftKey: true });
+    pointer(svg, "pointerup", 120, 300, 1, { shiftKey: true });
+    assert.equal(lineCoordinate("x2"), 100);
+    assert.ok(Math.abs(lineCoordinate("y2") - 300) < 1e-8);
+    series.priceToCoordinate = project;
+    series.coordinateToPrice = inverse;
     click("Trendline");
     pointer(svg, "pointerdown", 50, 50);
     assert.equal(docBody().style.overflow, "hidden");
