@@ -123,11 +123,11 @@ export function rayEnd(
 }
 
 export const FIBONACCI_LEVELS = [0, 0.5, 1, 1.5, 2] as const;
-/** Retracement runs from the second anchor (0%) back toward the first (100%). */
+/** Measure from the first anchor (0%) through the second (100%) and beyond. */
 export function fibonacciLevels(from: DrawingPoint, to: DrawingPoint) {
   return FIBONACCI_LEVELS.map((level) => ({
     level,
-    price: to.price + (from.price - to.price) * level,
+    price: from.price + (to.price - from.price) * level,
   }));
 }
 

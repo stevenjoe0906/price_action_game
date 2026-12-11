@@ -134,5 +134,5 @@ Provide Off (default), Weak, and Strong modes in the drawing toolbar. Weak snaps
 ## Measured-move extension
 
 - Provide Trend-Based Fib Extension with exactly 0 and 1 levels. Click A (start of Leg 1), B (end of Leg 1), C (end of pullback); also support dragging A–B followed by clicking C. Preview the dashed A–B–C path and levels while choosing C.
-- Level 0 is C. Level 1 is C + (B − A), using signed price distances for bullish and bearish projections. Retracement retains second anchor = 0, first anchor = 1, and its 2 level projects an equal range beyond the first anchor.
+- Level 0 is C. Level 1 is C + (B − A), using signed price distances for bullish and bearish projections. Retracement uses first anchor = 0, second anchor = 1, and its 2 level projects an equal range beyond the second anchor: A + 2 × (B − A).
 - Snap every anchor with the drawing magnet. Support independent A/B/C edits, whole-object movement preserving all anchors, colors, visibility, deletion, undo/redo, and cancellation. Commit all three anchors as one undoable drawing only after C is confirmed. Hide real prices until the turn ends.

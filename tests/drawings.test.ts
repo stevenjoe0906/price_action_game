@@ -87,14 +87,15 @@ test("Fibonacci retracement follows both anchor directions and moves/scales with
     levels.map((l) => l.level),
     [0, 0.5, 1, 1.5, 2],
   );
-  assert.equal(levels[0].price, 120);
-  assert.equal(levels[2].price, 100);
-  assert.equal(levels.at(-1)!.price, 80);
-  assert.equal(levels[1].price, 110);
+  assert.deepEqual(
+    levels.map((l) => l.price),
+    [100, 110, 120, 130, 140],
+  );
   const reversed = fibonacciLevels(b, a);
-  assert.equal(reversed[0].price, 100);
-  assert.equal(reversed[2].price, 120);
-  assert.equal(reversed.at(-1)!.price, 140);
+  assert.deepEqual(
+    reversed.map((l) => l.price),
+    [120, 110, 100, 90, 80],
+  );
   const moved = moveDrawing({ ...drawing, kind: "fib", from: a, to: b }, a, {
     logical: 15,
     price: 110,

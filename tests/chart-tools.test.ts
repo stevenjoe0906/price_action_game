@@ -289,35 +289,35 @@ test("drawing toolbar places, previews, edits, hides, deletes, undoes, and measu
     const fibText = (level: string) =>
       host.querySelector(`[data-kind="fib"] [data-level="${level}"] text`)!
         .textContent;
-    assert.equal(fibText("0"), "0% · 82.0000");
-    assert.equal(fibText("1"), "100% · 92.0000");
+    assert.equal(fibText("1"), "100% · 82.0000");
+    assert.equal(fibText("0"), "0% · 92.0000");
     pointer(endpoint("from"), "pointerdown", 100, 80);
     pointer(svg, "pointermove", 120, 100);
     pointer(svg, "pointerup", 120, 100);
-    assert.equal(fibText("1"), "100% · 90.0000");
+    assert.equal(fibText("0"), "0% · 90.0000");
     assert.equal(
-      fibText("0"),
-      "0% · 82.0000",
+      fibText("1"),
+      "100% · 82.0000",
       "Opposite Fibonacci anchor stays fixed",
     );
     const fib = host.querySelector('[data-kind="fib"]')!;
     pointer(fib, "pointerdown", 400, 130);
     pointer(svg, "pointermove", 420, 140);
     pointer(svg, "pointerup", 420, 140);
-    assert.equal(fibText("0"), "0% · 81.0000");
-    assert.equal(fibText("1"), "100% · 89.0000");
+    assert.equal(fibText("1"), "100% · 81.0000");
+    assert.equal(fibText("0"), "0% · 89.0000");
     click("Undo drawing");
-    assert.equal(fibText("0"), "0% · 82.0000");
+    assert.equal(fibText("1"), "100% · 82.0000");
     click("Redo drawing");
-    assert.equal(fibText("0"), "0% · 81.0000");
+    assert.equal(fibText("1"), "100% · 81.0000");
     click("Undo drawing");
     pointer(fib, "pointerdown", 400, 130);
     pointer(svg, "pointerup", 400, 130);
     pointer(endpoint("to"), "pointerdown", 300, 180);
     pointer(svg, "pointermove", 350, 200);
-    assert.equal(fibText("0"), "0% · 80.0000");
+    assert.equal(fibText("1"), "100% · 80.0000");
     pointer(svg, "pointercancel", 350, 200);
-    assert.equal(fibText("0"), "0% · 82.0000");
+    assert.equal(fibText("1"), "100% · 82.0000");
     assert.equal(docBody().style.overflow, "");
     act(() =>
       root.render(
@@ -334,8 +334,8 @@ test("drawing toolbar places, previews, edits, hides, deletes, undoes, and measu
       ),
     );
     assert.equal(
-      fibText("0"),
-      "0% · 8200.00",
+      fibText("1"),
+      "100% · 8200.00",
       "Completed-turn labels convert without changing drawing geometry",
     );
     pointer(fib, "pointerdown", 400, 130);
@@ -362,7 +362,7 @@ test("drawing toolbar places, previews, edits, hides, deletes, undoes, and measu
       2,
       "Escape discards an unfinished retracement",
     );
-    assert.equal(fibText("2"), "200% · 9800.00");
+    assert.equal(fibText("2"), "200% · 7400.00");
     const countBeforeExtension = host.querySelectorAll(".drawing-shape").length;
     const extension = () => host.querySelector('[data-kind="fib-extension"]')!;
     const extensionY = (level: number) =>
