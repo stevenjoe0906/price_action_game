@@ -85,14 +85,16 @@ test("Fibonacci retracement follows both anchor directions and moves/scales with
   const levels = fibonacciLevels(a, b);
   assert.deepEqual(
     levels.map((l) => l.level),
-    [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1],
+    [0, 0.5, 1, 1.5, 2],
   );
   assert.equal(levels[0].price, 120);
-  assert.equal(levels.at(-1)!.price, 100);
-  assert.ok(Math.abs(levels[1].price - 115.28) < 1e-10);
+  assert.equal(levels[2].price, 100);
+  assert.equal(levels.at(-1)!.price, 80);
+  assert.equal(levels[1].price, 110);
   const reversed = fibonacciLevels(b, a);
   assert.equal(reversed[0].price, 100);
-  assert.equal(reversed.at(-1)!.price, 120);
+  assert.equal(reversed[2].price, 120);
+  assert.equal(reversed.at(-1)!.price, 140);
   const moved = moveDrawing({ ...drawing, kind: "fib", from: a, to: b }, a, {
     logical: 15,
     price: 110,
@@ -105,4 +107,47 @@ test("Fibonacci retracement follows both anchor directions and moves/scales with
     { ...b, price: b.price / 2 },
   );
   scaled.forEach((level, i) => assert.equal(level.price, levels[i].price / 2));
+});
+
+test("trend-based extension projects equal bullish and bearish legs from C and translates all anchors", async () => {
+  const { fibonacciExtensionLevels } = await import("../lib/drawings");
+  const a = { logical: 10, price: 100 },
+    b = { logical: 20, price: 120 },
+    c = { logical: 30, price: 110 };
+  assert.deepEqual(fibonacciExtensionLevels(a, b, c), [
+    { level: 0, price: 110 },
+    { level: 1, price: 130 },
+  ]);
+  assert.deepEqual(fibonacciExtensionLevels(b, a, c), [
+    { level: 0, price: 110 },
+    { level: 1, price: 90 },
+  ]);
+  assert.deepEqual(
+    fibonacciExtensionLevels(a, a, c).map((l) => l.price),
+    [110, 110],
+  );
+  const extension: Drawing = {
+    ...drawing,
+    kind: "fib-extension",
+    from: a,
+    to: b,
+    third: c,
+  };
+  const moved = moveDrawing(extension, a, { logical: 15, price: 105 });
+  assert.deepEqual(moved.third, { logical: 35, price: 115 });
+  assert.deepEqual(extension.third, c);
+  assert.deepEqual(
+    fibonacciExtensionLevels(moved.from, moved.to, moved.third!).map(
+      (l) => l.price,
+    ),
+    [115, 135],
+  );
+  assert.deepEqual(
+    fibonacciExtensionLevels(
+      { ...a, price: a.price * 2 },
+      { ...b, price: b.price * 2 },
+      { ...c, price: c.price * 2 },
+    ).map((l) => l.price),
+    [220, 260],
+  );
 });

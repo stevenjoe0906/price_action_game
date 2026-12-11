@@ -1,5 +1,12 @@
 export type DrawingKind =
-  "trend" | "ray" | "horizontal" | "vertical" | "rectangle" | "measure" | "fib";
+  | "trend"
+  | "ray"
+  | "horizontal"
+  | "vertical"
+  | "rectangle"
+  | "measure"
+  | "fib"
+  | "fib-extension";
 export type DrawingColor = "blue" | "accent" | "green" | "red";
 export type DrawingPoint = { logical: number; price: number };
 export type Drawing = {
@@ -7,6 +14,8 @@ export type Drawing = {
   kind: DrawingKind;
   from: DrawingPoint;
   to: DrawingPoint;
+  /** Pullback anchor C for a trend-based extension; absent while placing A–B. */
+  third?: DrawingPoint;
   color: DrawingColor;
 };
 export type DrawingHistory = {
@@ -87,6 +96,14 @@ export function moveDrawing(
       logical: drawing.to.logical + deltaX,
       price: drawing.to.price + deltaY,
     },
+    ...(drawing.third
+      ? {
+          third: {
+            logical: drawing.third.logical + deltaX,
+            price: drawing.third.price + deltaY,
+          },
+        }
+      : {}),
   };
 }
 export function rayEnd(
@@ -105,13 +122,23 @@ export function rayEnd(
   return { x: a.x + dx * factor, y: a.y + dy * factor };
 }
 
-export const FIBONACCI_LEVELS = [
-  0, 0.236, 0.382, 0.5, 0.618, 0.786, 1,
-] as const;
+export const FIBONACCI_LEVELS = [0, 0.5, 1, 1.5, 2] as const;
 /** Retracement runs from the second anchor (0%) back toward the first (100%). */
 export function fibonacciLevels(from: DrawingPoint, to: DrawingPoint) {
   return FIBONACCI_LEVELS.map((level) => ({
     level,
     price: to.price + (from.price - to.price) * level,
+  }));
+}
+
+/** Project the signed first leg A–B from pullback anchor C. */
+export function fibonacciExtensionLevels(
+  from: DrawingPoint,
+  to: DrawingPoint,
+  third: DrawingPoint,
+) {
+  return [0, 1].map((level) => ({
+    level,
+    price: third.price + (to.price - from.price) * level,
   }));
 }

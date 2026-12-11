@@ -284,7 +284,7 @@ test("drawing toolbar places, previews, edits, hides, deletes, undoes, and measu
     pointer(svg, "pointerup", 300, 180);
     assert.equal(
       host.querySelectorAll('[data-kind="fib"] [data-level]').length,
-      7,
+      5,
     );
     const fibText = (level: string) =>
       host.querySelector(`[data-kind="fib"] [data-level="${level}"] text`)!
@@ -362,6 +362,117 @@ test("drawing toolbar places, previews, edits, hides, deletes, undoes, and measu
       2,
       "Escape discards an unfinished retracement",
     );
+    assert.equal(fibText("2"), "200% · 9800.00");
+    const countBeforeExtension = host.querySelectorAll(".drawing-shape").length;
+    const extension = () => host.querySelector('[data-kind="fib-extension"]')!;
+    const extensionY = (level: number) =>
+      Number(
+        extension()
+          .querySelector(`[data-level="${level}"] line`)!
+          .getAttribute("y1"),
+      );
+    const extHandle = (handle: string) =>
+      extension().querySelector(`[data-handle="${handle}"]`)!;
+    click("Trend-Based Fib Extension");
+    pointer(svg, "pointerdown", 100, 300);
+    pointer(svg, "pointerup", 100, 300);
+    pointer(svg, "pointermove", 200, 100);
+    assert.equal(
+      extension().querySelectorAll("[data-level]").length,
+      0,
+      "No target before the pullback stage",
+    );
+    pointer(svg, "pointerdown", 200, 100);
+    pointer(svg, "pointerup", 200, 100);
+    assert.match(
+      host.querySelector('[role="status"]')!.textContent!,
+      /pullback/,
+    );
+    pointer(svg, "pointermove", 300, 200);
+    assert.equal(extensionY(0), 200);
+    assert.equal(extensionY(1), 0);
+    pointer(svg, "pointerdown", 300, 200);
+    pointer(svg, "pointerup", 300, 200);
+    assert.equal(extension().querySelectorAll(".drawing-handle").length, 3);
+    assert.equal(
+      extension().querySelector('[data-level="1"] text')!.textContent,
+      "100% · 10000.00",
+    );
+    // One undo removes the complete three-anchor drawing.
+    click("Undo drawing");
+    assert.equal(
+      host.querySelectorAll('[data-kind="fib-extension"]').length,
+      0,
+    );
+    click("Redo drawing");
+    assert.equal(extensionY(1), 0);
+    // Reselect after undo/redo and edit C without changing the first leg.
+    pointer(extension(), "pointerdown", 350, 200);
+    pointer(svg, "pointerup", 350, 200);
+    pointer(extHandle("third"), "pointerdown", 300, 200);
+    pointer(svg, "pointermove", 400, 250);
+    pointer(svg, "pointerup", 400, 250);
+    assert.equal(extensionY(0), 250);
+    assert.equal(extensionY(1), 50);
+    pointer(extHandle("to"), "pointerdown", 200, 100);
+    pointer(svg, "pointermove", 200, 150);
+    pointer(svg, "pointerup", 200, 150);
+    assert.equal(extensionY(0), 250);
+    assert.equal(extensionY(1), 100);
+    pointer(extHandle("from"), "pointerdown", 100, 300);
+    pointer(svg, "pointermove", 100, 320);
+    pointer(svg, "pointerup", 100, 320);
+    assert.equal(extensionY(0), 250);
+    assert.equal(extensionY(1), 80);
+    click("Undo drawing");
+    assert.equal(extensionY(1), 100);
+    pointer(extension(), "pointerdown", 350, 200);
+    pointer(svg, "pointerup", 350, 200);
+    pointer(extHandle("third"), "pointerdown", 400, 250);
+    pointer(svg, "pointermove", 420, 270);
+    pointer(svg, "pointercancel", 420, 270);
+    assert.equal(
+      extensionY(0),
+      250,
+      "Cancelled C edit restores the pullback anchor",
+    );
+    assert.equal(extensionY(1), 100);
+    pointer(extension().querySelector("polyline")!, "pointerdown", 450, 150);
+    pointer(svg, "pointermove", 460, 160);
+    pointer(svg, "pointerup", 460, 160);
+    assert.equal(extensionY(0), 260);
+    assert.equal(extensionY(1), 110);
+    click("Undo drawing");
+    assert.equal(extensionY(1), 100);
+    click("Trend-Based Fib Extension");
+    pointer(svg, "pointerdown", 100, 300);
+    pointer(svg, "pointermove", 200, 100);
+    pointer(svg, "pointerup", 200, 100);
+    assert.match(
+      host.querySelector('[role="status"]')!.textContent!,
+      /pullback/,
+    );
+    pointer(svg, "pointermove", 300, 200);
+    key("Escape");
+    assert.equal(
+      host.querySelectorAll(".drawing-shape").length,
+      countBeforeExtension + 1,
+    );
+    click("Trend-Based Fib Extension");
+    pointer(svg, "pointerdown", 100, 300);
+    pointer(svg, "pointermove", 200, 100);
+    pointer(svg, "pointerup", 200, 100);
+    pointer(svg, "pointerdown", 300, 200);
+    assert.equal(
+      host.querySelectorAll('[data-kind="fib-extension"]').length,
+      2,
+      "Drag A–B then click C completes the extension",
+    );
+    click("Delete selected drawing");
+    assert.equal(
+      host.querySelectorAll('[data-kind="fib-extension"]').length,
+      1,
+    );
     // Exercise snapping through the same pointer handlers as mouse/touch drawing.
     magnetBars.push(
       ...Array.from({ length: 60 }, (_, time) => ({
@@ -435,6 +546,29 @@ test("drawing toolbar places, previews, edits, hides, deletes, undoes, and measu
       host.querySelector(".drawing-shape.selected line")!.getAttribute("y1"),
       "400",
     );
+    setMode("strong");
+    click("Trend-Based Fib Extension");
+    pointer(svg, "pointerdown", 102, 302);
+    pointer(svg, "pointerup", 102, 302);
+    pointer(svg, "pointerdown", 202, 102);
+    pointer(svg, "pointerup", 202, 102);
+    pointer(svg, "pointermove", 302, 202);
+    pointer(svg, "pointerdown", 302, 202);
+    const snappedExtension = [
+      ...host.querySelectorAll('[data-kind="fib-extension"]'),
+    ].at(-1)!;
+    for (const [handle, x, y] of [
+      ["from", 100, 300],
+      ["to", 200, 100],
+      ["third", 300, 200],
+    ] as const) {
+      const anchor = snappedExtension.querySelector(
+        `[data-handle="${handle}"]`,
+      )!;
+      assert.equal(Number(anchor.getAttribute("cx")), x);
+      assert.equal(Number(anchor.getAttribute("cy")), y);
+    }
+    setMode("off");
     click("Trendline");
     pointer(svg, "pointerdown", 50, 50);
     assert.equal(docBody().style.overflow, "hidden");
