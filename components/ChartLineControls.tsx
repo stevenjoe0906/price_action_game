@@ -1,4 +1,5 @@
 "use client";
+import type { KeyboardEvent, PointerEvent } from "react";
 import type { LinePreview } from "@/lib/line-drag";
 import type { ChartLine } from "@/lib/chart-lines";
 
@@ -10,6 +11,8 @@ export default function ChartLineControls({
   axisWidth,
   onCancel,
   onAdd,
+  onDragStart,
+  onPriceKeyDown,
 }: {
   line: ChartLine;
   preview: LinePreview | null;
@@ -18,6 +21,8 @@ export default function ChartLineControls({
   axisWidth: number;
   onCancel: () => void;
   onAdd: (kind: "sl" | "tp") => void;
+  onDragStart?: (event: PointerEvent<HTMLButtonElement>) => void;
+  onPriceKeyDown?: (event: KeyboardEvent<HTMLButtonElement>) => void;
 }) {
   const livePrice = preview?.id === line.id ? preview.price : line.price;
   const y = toCoordinate(livePrice);
@@ -25,15 +30,30 @@ export default function ChartLineControls({
     return null;
   return (
     <div
-      className="chart-line-controls"
+      className={`chart-line-controls${preview?.id === line.id ? " is-dragging" : ""}`}
       role="group"
       aria-label={line.title}
       style={{ top: y, right: axisWidth + 8, color: line.color }}
       onPointerDown={(event) => event.stopPropagation()}
     >
-      <span className="chart-control-label" title={line.title}>
-        {line.title}
-      </span>
+      {line.draggable && onDragStart ? (
+        <button
+          type="button"
+          className="chart-control-label chart-control-drag"
+          aria-label={`Drag ${line.title} label`}
+          title={`Drag ${line.title} to adjust the price. Escape cancels. Arrow keys fine-tune.`}
+          onPointerDown={(event) => {
+            if (event.button === 0) onDragStart(event);
+          }}
+          onKeyDown={onPriceKeyDown}
+        >
+          {line.title}
+        </button>
+      ) : (
+        <span className="chart-control-label" title={line.title}>
+          {line.title}
+        </span>
+      )}
       {line.addProtection?.map((kind) => (
         <button
           key={kind}

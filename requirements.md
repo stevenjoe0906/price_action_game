@@ -31,7 +31,7 @@ This specification incorporates the decisions agreed on October 20, 2026. The im
 - Speeds: **1x, 2x, 5x, 10x, 20x**.
 - Next reveals one candle immediately; holding Next or Right Arrow repeats at the selected replay speed, matching Play (1× = one candle per second). Releasing stops it.
 - Space toggles playback; controls do not interfere with typing in inputs.
-- Show draggable entry, SL, and optional TP lines after Start Trading. Support dragging anywhere along the line, with live line, price-axis label, and input updates. Pause replay while dragging, validate protection on release, and let Escape cancel.
+- Show draggable entry, SL, and optional TP lines after Start Trading. Support dragging anywhere along the line or from its right-side control label when draggable, with live line, price-axis label, and input updates. Label dragging must preserve the grab offset, support mouse/touch and keyboard price adjustment, and leave × and add-protection buttons independent. Read-only entry labels remain read-only. Pause replay while dragging, validate protection on release, and let Escape cancel.
 - Permit zooming and panning. Future candles must not affect the visible chart or its price scale.
 
 ## Chart context menu
