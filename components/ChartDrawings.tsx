@@ -20,12 +20,19 @@ import {
   type DrawingPoint,
 } from "@/lib/drawings";
 
+import { snapDrawingPoint, type MagnetMode } from "@/lib/drawing-magnet";
 import { chartPrice } from "@/lib/chart-display";
 
 type Props = {
   chart: IChartApi | null;
   series: ISeriesApi<"Candlestick"> | null;
   textScale: number;
+  candles?: readonly {
+    open: number;
+    high: number;
+    low: number;
+    close: number;
+  }[];
   revealFactor?: number | null;
   onInteract: () => void;
   contextOpen?: boolean;
@@ -81,6 +88,7 @@ export default function ChartDrawings({
   chart,
   series,
   textScale,
+  candles = [],
   revealFactor = null,
   onInteract,
   contextOpen = false,
@@ -89,6 +97,8 @@ export default function ChartDrawings({
   const [history, dispatch] = useReducer(drawingHistory, emptyDrawings);
   const [tool, setTool] = useState<Tool>("cursor");
   const [selected, setSelected] = useState<string | null>(null);
+  const [magnet, setMagnet] = useState<MagnetMode>("off");
+  const [snapTarget, setSnapTarget] = useState<DrawingPoint | null>(null);
   const [hidden, setHidden] = useState(false);
   const [color, setColor] = useState<DrawingColor>("blue");
   const [draft, setDraft] = useState<Drawing | null>(null);
@@ -102,19 +112,42 @@ export default function ChartDrawings({
   const callbacks = useRef(onInteract);
   callbacks.current = onInteract;
   const size = chart?.paneSize() ?? { width: 0, height: 0 };
-  const point = (event: ReactPointerEvent<SVGElement>): DrawingPoint | null => {
+  const point = (
+    event: ReactPointerEvent<SVGElement>,
+    snap = true,
+  ): DrawingPoint | null => {
     if (!svg.current || !chart || !series) return null;
     const bounds = svg.current.getBoundingClientRect();
     const x = Math.max(0, Math.min(size.width, event.clientX - bounds.left));
     const y = Math.max(0, Math.min(size.height, event.clientY - bounds.top));
     const logical = chart.timeScale().coordinateToLogical(x),
       price = series.coordinateToPrice(y);
-    return logical === null ||
+    if (
+      logical === null ||
       price === null ||
       !Number.isFinite(price) ||
       price <= 0
-      ? null
-      : { logical, price };
+    )
+      return null;
+    const raw = { logical, price };
+    return snap ? snapped(raw, event) : raw;
+  };
+  const snapped = (raw: DrawingPoint, event: ReactPointerEvent<SVGElement>) => {
+    const mode =
+      event.ctrlKey || event.metaKey
+        ? magnet === "off"
+          ? "strong"
+          : "off"
+        : magnet;
+    const result = snapDrawingPoint(
+      raw,
+      mode,
+      mode === "off" ? [] : candles,
+      screen,
+      size,
+    );
+    setSnapTarget(result === raw ? null : result);
+    return result;
   };
   const screen = (p: DrawingPoint) => {
     const x = chart?.timeScale().logicalToCoordinate(p.logical as Logical),
@@ -123,6 +156,7 @@ export default function ChartDrawings({
   };
   const cancel = () => {
     releasePointer();
+    setSnapTarget(null);
     setDragging(false);
     setDraft(null);
     setEdit(null);
@@ -245,6 +279,7 @@ export default function ChartDrawings({
   }, []);
   const finish = (drawing: Drawing) => {
     releasePointer();
+    setSnapTarget(null);
     setDragging(false);
     dispatch({ type: "add", drawing });
     setDraft(null);
@@ -283,25 +318,32 @@ export default function ChartDrawings({
     setDragging(true);
     setDraft(drawing);
   };
-  const editAt = (current: Edit, p: DrawingPoint): Drawing => {
-    if (current.handle === "move")
-      return moveDrawing(current.original, current.start, p);
-    const original = current.original[current.handle];
-    return {
-      ...current.original,
-      [current.handle]: {
+  const editAt = (
+    current: Edit,
+    p: DrawingPoint,
+    event: ReactPointerEvent<SVGElement>,
+  ): Drawing => {
+    const handle = current.handle === "move" ? "from" : current.handle;
+    const original = current.original[handle];
+    const target = snapped(
+      {
         logical: original.logical + (p.logical - current.start.logical),
         price: original.price + (p.price - current.start.price),
       },
-    };
+      event,
+    );
+    if (current.handle === "move")
+      return moveDrawing(current.original, original, target);
+    return { ...current.original, [current.handle]: target };
   };
   const move = (event: ReactPointerEvent<SVGSVGElement>) => {
+    if (tool === "cursor" && !edit) return;
     if (down.current && event.pointerId !== down.current.pointer) return;
     if (down.current) event.preventDefault();
-    const p = point(event);
+    const p = point(event, !edit);
     if (!p) return;
     if (edit) {
-      const moved = editAt(edit, p);
+      const moved = editAt(edit, p, event);
       if (moved.from.price > 0 && moved.to.price > 0)
         setEdit({ ...edit, preview: moved });
     } else if (draft) setDraft({ ...draft, to: p });
@@ -317,11 +359,12 @@ export default function ChartDrawings({
     down.current = null;
     setDragging(false);
     if (edit) {
-      const p = point(event);
-      const result = p ? editAt(edit, p) : edit.preview;
+      const p = point(event, false);
+      const result = p ? editAt(edit, p, event) : edit.preview;
       if (moved && result.from.price > 0 && result.to.price > 0)
         dispatch({ type: "update", drawing: result });
       setEdit(null);
+      setSnapTarget(null);
     } else if (draft && moved)
       finish({ ...draft, to: point(event) ?? draft.to });
   };
@@ -331,7 +374,7 @@ export default function ChartDrawings({
     handle: Edit["handle"],
   ) => {
     if (tool !== "cursor" || event.button !== 0 || down.current) return;
-    const p = point(event);
+    const p = point(event, false);
     if (!p || !svg.current) return;
     if (
       handle !== "move" &&
@@ -609,6 +652,27 @@ export default function ChartDrawings({
             <Glyph path={t.path} />
           </button>
         ))}
+        <label
+          className={`drawing-magnet ${magnet !== "off" ? "active" : ""}`}
+          title={`Magnet: ${magnet}. Hold Ctrl/Command to temporarily toggle snapping.`}
+        >
+          <Glyph path="M5 10V6a7 7 0 0 1 14 0v4h-4V6a3 3 0 0 0-6 0v4ZM5 10v4h4v-4m6 0v4h4v-4" />
+          <span aria-hidden="true">
+            {magnet === "off" ? "–" : magnet === "weak" ? "W" : "S"}
+          </span>
+          <select
+            aria-label="Drawing magnet mode"
+            value={magnet}
+            onChange={(event) => {
+              setMagnet(event.target.value as MagnetMode);
+              setSnapTarget(null);
+            }}
+          >
+            <option value="off">Magnet off</option>
+            <option value="weak">Weak magnet</option>
+            <option value="strong">Strong magnet</option>
+          </select>
+        </label>
         <div className="drawing-divider" />
         <button
           aria-label="Undo drawing"
@@ -721,6 +785,9 @@ export default function ChartDrawings({
         aria-label="Chart annotations"
         onPointerDown={start}
         onPointerMove={move}
+        onPointerLeave={() => {
+          if (!down.current) setSnapTarget(null);
+        }}
         onPointerUp={up}
         onPointerCancel={(event) => {
           if (down.current?.pointer === event.pointerId) cancel();
@@ -729,6 +796,25 @@ export default function ChartDrawings({
           if (down.current?.pointer === event.pointerId) cancel();
         }}
       >
+        {snapTarget &&
+          (tool !== "cursor" || edit) &&
+          (() => {
+            const pixel = screen(snapTarget);
+            return (
+              pixel && (
+                <circle
+                  className="drawing-snap-target"
+                  cx={pixel.x}
+                  cy={pixel.y}
+                  r={7}
+                  fill="none"
+                  stroke="var(--drawing-blue)"
+                  strokeWidth="2"
+                  pointerEvents="none"
+                />
+              )
+            );
+          })()}
         {!hidden &&
           [...all]
             .sort(

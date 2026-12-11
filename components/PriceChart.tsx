@@ -498,6 +498,7 @@ export default function PriceChart({
           </div>
         )}
         <ChartDrawings
+          candles={candles}
           chart={api.current}
           series={series.current}
           textScale={textScale}
