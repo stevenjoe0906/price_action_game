@@ -156,6 +156,7 @@ test("price and bar guides survive every drawing tool, consumed events, editing,
       "Vertical line",
       "Rectangle",
       "Fibonacci retracement",
+      "Trend-Based Fib Extension",
       "Price range / percentage ruler",
     ]) {
       click(name);

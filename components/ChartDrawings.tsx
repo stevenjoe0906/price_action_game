@@ -12,6 +12,7 @@ import {
   emptyDrawings,
   measure,
   fibonacciLevels,
+  fibonacciExtensionLevels,
   moveDrawing,
   rayEnd,
   type Drawing,
@@ -39,10 +40,14 @@ type Props = {
   onNavigationLock?: (locked: boolean) => void;
 };
 type Tool = "cursor" | DrawingKind;
+type PointerPosition = Pick<
+  ReactPointerEvent<SVGElement>,
+  "clientX" | "clientY" | "ctrlKey" | "metaKey" | "shiftKey"
+>;
 type Edit = {
   original: Drawing;
   start: DrawingPoint;
-  handle: "move" | "from" | "to";
+  handle: "move" | "from" | "to" | "third";
   preview: Drawing;
 };
 const tools: { id: Tool; name: string; path: string }[] = [
@@ -60,6 +65,11 @@ const tools: { id: Tool; name: string; path: string }[] = [
     id: "fib",
     name: "Fibonacci retracement",
     path: "M3 4h18M3 8h18M3 12h18M3 17h18M3 21h18M5 21 19 4",
+  },
+  {
+    id: "fib-extension",
+    name: "Trend-Based Fib Extension",
+    path: "M3 19 9 10 14 15 21 4M14 4h8M14 15h8",
   },
   {
     id: "measure",
@@ -107,15 +117,23 @@ export default function ChartDrawings({
   const svg = useRef<SVGSVGElement>(null);
   const down = useRef<{ x: number; y: number; pointer: number } | null>(null);
   const nextId = useRef(1);
+  const lastPointer = useRef<PointerPosition | null>(null);
+  const refreshShift = useRef<(event: KeyboardEvent) => void>(() => {});
   const live = useRef({ tool, selected, draft, edit, history });
   live.current = { tool, selected, draft, edit, history };
   const callbacks = useRef(onInteract);
   callbacks.current = onInteract;
+  const rememberPointer = (event: PointerPosition) => {
+    lastPointer.current = {
+      clientX: event.clientX,
+      clientY: event.clientY,
+      ctrlKey: event.ctrlKey,
+      metaKey: event.metaKey,
+      shiftKey: event.shiftKey,
+    };
+  };
   const size = chart?.paneSize() ?? { width: 0, height: 0 };
-  const point = (
-    event: ReactPointerEvent<SVGElement>,
-    snap = true,
-  ): DrawingPoint | null => {
+  const point = (event: PointerPosition, snap = true): DrawingPoint | null => {
     if (!svg.current || !chart || !series) return null;
     const bounds = svg.current.getBoundingClientRect();
     const x = Math.max(0, Math.min(size.width, event.clientX - bounds.left));
@@ -130,9 +148,12 @@ export default function ChartDrawings({
     )
       return null;
     const raw = { logical, price };
-    return snap ? snapped(raw, event) : raw;
+    if (!snap) return raw;
+    return draft?.kind === "trend"
+      ? trendPoint(draft.from, raw, event)
+      : snapped(raw, event);
   };
-  const snapped = (raw: DrawingPoint, event: ReactPointerEvent<SVGElement>) => {
+  const snapped = (raw: DrawingPoint, event: PointerPosition) => {
     const mode =
       event.ctrlKey || event.metaKey
         ? magnet === "off"
@@ -154,7 +175,30 @@ export default function ChartDrawings({
       y = series?.priceToCoordinate(p.price);
     return x == null || y == null ? null : { x, y };
   };
+  const trendPoint = (
+    anchor: DrawingPoint,
+    raw: DrawingPoint,
+    event: PointerPosition,
+  ) => {
+    const target = snapped(raw, event);
+    if (!event.shiftKey) return target;
+    const a = screen(anchor),
+      b = screen(raw);
+    if (!a || !b) return target;
+    const constrained =
+      Math.abs(b.x - a.x) >= Math.abs(b.y - a.y)
+        ? { ...target, price: anchor.price }
+        : { ...target, logical: anchor.logical };
+    // Axis locking takes precedence over OHLC attraction; keep the ring truthful.
+    if (
+      constrained.logical !== target.logical ||
+      constrained.price !== target.price
+    )
+      setSnapTarget(null);
+    return constrained;
+  };
   const cancel = () => {
+    lastPointer.current = null;
     releasePointer();
     setSnapTarget(null);
     setDragging(false);
@@ -227,6 +271,7 @@ export default function ChartDrawings({
       )
         return;
       const current = live.current;
+      if (event.key === "Shift") refreshShift.current(event);
       if (
         event.key === "Escape" &&
         (current.tool !== "cursor" ||
@@ -257,10 +302,15 @@ export default function ChartDrawings({
     const blur = () => {
       if (live.current.edit || live.current.draft) cancel();
     };
+    const keyup = (event: KeyboardEvent) => {
+      if (event.key === "Shift") refreshShift.current(event);
+    };
     window.addEventListener("keydown", key);
+    window.addEventListener("keyup", keyup);
     window.addEventListener("blur", blur);
     return () => {
       window.removeEventListener("keydown", key);
+      window.removeEventListener("keyup", keyup);
       window.removeEventListener("blur", blur);
     };
   }, []);
@@ -278,6 +328,7 @@ export default function ChartDrawings({
     return () => surface?.removeEventListener("pointerdown", deselect);
   }, []);
   const finish = (drawing: Drawing) => {
+    lastPointer.current = null;
     releasePointer();
     setSnapTarget(null);
     setDragging(false);
@@ -289,12 +340,18 @@ export default function ChartDrawings({
   };
   const start = (event: ReactPointerEvent<SVGSVGElement>) => {
     if (event.button !== 0 || tool === "cursor" || down.current) return;
+    rememberPointer(event);
     const p = point(event);
     if (!p) return;
     event.preventDefault();
     event.stopPropagation();
     callbacks.current();
     if (draft) {
+      if (draft.kind === "fib-extension") {
+        if (draft.third) finish({ ...draft, third: p });
+        else setDraft({ ...draft, to: p, third: p });
+        return;
+      }
       finish({ ...draft, to: p });
       return;
     }
@@ -321,32 +378,72 @@ export default function ChartDrawings({
   const editAt = (
     current: Edit,
     p: DrawingPoint,
-    event: ReactPointerEvent<SVGElement>,
+    event: PointerPosition,
   ): Drawing => {
     const handle = current.handle === "move" ? "from" : current.handle;
     const original = current.original[handle];
-    const target = snapped(
-      {
-        logical: original.logical + (p.logical - current.start.logical),
-        price: original.price + (p.price - current.start.price),
-      },
-      event,
-    );
+    if (!original) return current.original;
+    const raw = {
+      logical: original.logical + (p.logical - current.start.logical),
+      price: original.price + (p.price - current.start.price),
+    };
+    const target =
+      current.original.kind === "trend" && current.handle !== "move"
+        ? trendPoint(
+            current.original[handle === "from" ? "to" : "from"],
+            raw,
+            event,
+          )
+        : snapped(raw, event);
     if (current.handle === "move")
       return moveDrawing(current.original, original, target);
     return { ...current.original, [current.handle]: target };
+  };
+  const validAnchors = (drawing: Drawing) =>
+    drawing.from.price > 0 &&
+    drawing.to.price > 0 &&
+    (!drawing.third || drawing.third.price > 0);
+  const updatePreview = (event: PointerPosition) => {
+    const p = point(event, !edit);
+    if (!p) return;
+    if (edit) {
+      const moved = editAt(edit, p, event);
+      if (validAnchors(moved)) setEdit({ ...edit, preview: moved });
+    } else if (draft)
+      setDraft(
+        draft.kind === "fib-extension" && draft.third
+          ? { ...draft, third: p }
+          : { ...draft, to: p },
+      );
   };
   const move = (event: ReactPointerEvent<SVGSVGElement>) => {
     if (tool === "cursor" && !edit) return;
     if (down.current && event.pointerId !== down.current.pointer) return;
     if (down.current) event.preventDefault();
-    const p = point(event, !edit);
-    if (!p) return;
-    if (edit) {
-      const moved = editAt(edit, p, event);
-      if (moved.from.price > 0 && moved.to.price > 0)
-        setEdit({ ...edit, preview: moved });
-    } else if (draft) setDraft({ ...draft, to: p });
+    rememberPointer(event);
+    updatePreview(event);
+  };
+  refreshShift.current = (event) => {
+    if (!lastPointer.current || document.querySelector('[role="dialog"]'))
+      return;
+    if (
+      event.target instanceof HTMLElement &&
+      (["INPUT", "SELECT", "TEXTAREA"].includes(event.target.tagName) ||
+        event.target.isContentEditable)
+    )
+      return;
+    if (
+      draft?.kind !== "trend" &&
+      !(edit?.original.kind === "trend" && edit.handle !== "move")
+    )
+      return;
+    updatePreview({
+      clientX: lastPointer.current.clientX,
+      clientY: lastPointer.current.clientY,
+      ctrlKey: event.ctrlKey,
+      metaKey: event.metaKey,
+      shiftKey: event.type === "keydown",
+    });
   };
   const up = (event: ReactPointerEvent<SVGSVGElement>) => {
     if (!down.current || event.pointerId !== down.current.pointer) return;
@@ -361,12 +458,17 @@ export default function ChartDrawings({
     if (edit) {
       const p = point(event, false);
       const result = p ? editAt(edit, p, event) : edit.preview;
-      if (moved && result.from.price > 0 && result.to.price > 0)
+      if (moved && validAnchors(result))
         dispatch({ type: "update", drawing: result });
       setEdit(null);
+      lastPointer.current = null;
       setSnapTarget(null);
-    } else if (draft && moved)
-      finish({ ...draft, to: point(event) ?? draft.to });
+    } else if (draft && moved) {
+      const p = point(event) ?? draft.to;
+      if (draft.kind === "fib-extension")
+        setDraft({ ...draft, to: p, third: p });
+      else finish({ ...draft, to: p });
+    }
   };
   const beginEdit = (
     event: ReactPointerEvent<SVGElement>,
@@ -374,6 +476,7 @@ export default function ChartDrawings({
     handle: Edit["handle"],
   ) => {
     if (tool !== "cursor" || event.button !== 0 || down.current) return;
+    rememberPointer(event);
     const p = point(event, false);
     if (!p || !svg.current) return;
     if (
@@ -381,16 +484,20 @@ export default function ChartDrawings({
       !["horizontal", "vertical"].includes(drawing.kind)
     ) {
       // Enlarged targets may overlap on short lines: choose the nearest endpoint.
-      const a = screen(drawing.from),
-        b = screen(drawing.to);
       const bounds = svg.current.getBoundingClientRect();
       const x = event.clientX - bounds.left,
         y = event.clientY - bounds.top;
-      if (a && b)
-        handle =
-          Math.hypot(x - a.x, y - a.y) < Math.hypot(x - b.x, y - b.y)
-            ? "from"
-            : "to";
+      let distance = Infinity;
+      for (const candidate of ["from", "to", "third"] as const) {
+        const anchor = drawing[candidate];
+        const pixel = anchor && screen(anchor);
+        if (!pixel) continue;
+        const next = Math.hypot(x - pixel.x, y - pixel.y);
+        if (next < distance) {
+          distance = next;
+          handle = candidate;
+        }
+      }
     }
     event.stopPropagation();
     event.preventDefault();
@@ -415,7 +522,17 @@ export default function ChartDrawings({
   const renderDrawing = (drawing: Drawing) => {
     const a = screen(drawing.from),
       b = screen(drawing.to);
-    if (!a || !b) return null;
+    const c = drawing.third ? screen(drawing.third) : null;
+    if (!a || !b || (drawing.third && !c)) return null;
+    const isFib = drawing.kind === "fib" || drawing.kind === "fib-extension";
+    const levels =
+      drawing.kind === "fib-extension"
+        ? drawing.third
+          ? fibonacciExtensionLevels(drawing.from, drawing.to, drawing.third)
+          : []
+        : drawing.kind === "fib"
+          ? fibonacciLevels(drawing.from, drawing.to)
+          : [];
     const active = selected === drawing.id || draft?.id === drawing.id;
     const stroke = `var(--drawing-${drawing.color})`;
     const metric = measure(drawing.from, drawing.to);
@@ -460,18 +577,17 @@ export default function ChartDrawings({
         onPointerDown={(event) => beginEdit(event, drawing, "move")}
         style={{ color: stroke }}
       >
-        {drawing.kind === "fib" ? (
+        {isFib ? (
           <>
-            <rect
-              x={Math.min(a.x, b.x)}
-              y={Math.min(a.y, b.y)}
-              width={Math.max(1, size.width - Math.min(a.x, b.x))}
-              height={Math.max(1, Math.abs(a.y - b.y))}
-              fill={stroke}
-              fillOpacity=".04"
-              pointerEvents="all"
+            <polyline
+              points={`${a.x},${a.y} ${b.x},${b.y}${c ? ` ${c.x},${c.y}` : ""}`}
+              fill="none"
+              stroke="transparent"
+              strokeWidth="14"
+              pointerEvents="stroke"
             />
             <line
+              className="drawing-leg"
               x1={a.x}
               y1={a.y}
               x2={b.x}
@@ -480,47 +596,59 @@ export default function ChartDrawings({
               strokeDasharray="4 4"
               pointerEvents="none"
             />
-            {fibonacciLevels(drawing.from, drawing.to).map(
-              ({ level, price }) => {
-                const levelY = series?.priceToCoordinate(price);
-                if (levelY == null) return null;
-                const left = Math.min(a.x, b.x),
-                  right = size.width - 2;
-                return (
-                  <g key={level} data-level={level}>
-                    <line
-                      x1={left}
-                      y1={levelY}
-                      x2={right}
-                      y2={levelY}
-                      stroke={stroke}
-                      strokeWidth={active ? 1.5 : 1}
-                      pointerEvents="none"
-                    />
-                    <line
-                      x1={left}
-                      y1={levelY}
-                      x2={right}
-                      y2={levelY}
-                      stroke="transparent"
-                      strokeWidth="14"
-                      pointerEvents="stroke"
-                    />
-                    <text
-                      x={Math.max(4, left + 5)}
-                      y={levelY - 4}
-                      fontSize={12 * textScale}
-                      fontFamily="monospace"
-                      fill={stroke}
-                      pointerEvents="none"
-                    >
-                      {+(level * 100).toFixed(1)}% ·{" "}
-                      {chartPrice(price, revealFactor)}
-                    </text>
-                  </g>
-                );
-              },
+            {c && (
+              <line
+                x1={b.x}
+                y1={b.y}
+                x2={c.x}
+                y2={c.y}
+                stroke={stroke}
+                strokeDasharray="4 4"
+                pointerEvents="none"
+              />
             )}
+            {levels.map(({ level, price }) => {
+              const levelY = series?.priceToCoordinate(price);
+              if (levelY == null) return null;
+              const left =
+                  drawing.kind === "fib-extension" && c
+                    ? c.x
+                    : Math.min(a.x, b.x),
+                right = size.width - 2;
+              return (
+                <g key={level} data-level={level}>
+                  <line
+                    x1={left}
+                    y1={levelY}
+                    x2={right}
+                    y2={levelY}
+                    stroke={stroke}
+                    strokeWidth={active ? 1.5 : 1}
+                    pointerEvents="none"
+                  />
+                  <line
+                    x1={left}
+                    y1={levelY}
+                    x2={right}
+                    y2={levelY}
+                    stroke="transparent"
+                    strokeWidth="14"
+                    pointerEvents="stroke"
+                  />
+                  <text
+                    x={Math.max(4, left + 5)}
+                    y={levelY - 4}
+                    fontSize={12 * textScale}
+                    fontFamily="monospace"
+                    fill={stroke}
+                    pointerEvents="none"
+                  >
+                    {+(level * 100).toFixed(1)}% ·{" "}
+                    {chartPrice(price, revealFactor)}
+                  </text>
+                </g>
+              );
+            })}
           </>
         ) : box ? (
           <>
@@ -605,7 +733,8 @@ export default function ChartDrawings({
               ...(["horizontal", "vertical"].includes(drawing.kind)
                 ? []
                 : [["to", b]]),
-            ] as ["from" | "to", { x: number; y: number }][]
+              ...(c ? [["third", c]] : []),
+            ] as ["from" | "to" | "third", { x: number; y: number }][]
           ).map(([handle, p]) => (
             <g key={handle} className="drawing-endpoint">
               <circle
@@ -616,7 +745,7 @@ export default function ChartDrawings({
                 pointerEvents="all"
                 className="drawing-handle"
                 data-handle={handle}
-                aria-label={`Resize ${handle === "from" ? "start" : "end"} of ${drawing.kind}`}
+                aria-label={`Resize ${handle === "from" ? "start" : handle === "third" ? "pullback" : "end"} of ${drawing.kind}`}
                 onPointerDown={(event) => beginEdit(event, drawing, handle)}
               />
               <circle
@@ -827,10 +956,19 @@ export default function ChartDrawings({
           {tools.find((t) => t.id === tool)?.name}:{" "}
           {["horizontal", "vertical"].includes(tool)
             ? "click to place"
-            : draft
-              ? "click the endpoint"
-              : "drag, or click two points"}{" "}
-          <span>Esc to cancel</span>
+            : tool === "fib-extension"
+              ? !draft
+                ? "click the start of Leg 1 (A)"
+                : draft.third
+                  ? "click the end of the pullback (C)"
+                  : "click the end of Leg 1 (B)"
+              : draft
+                ? "click the endpoint"
+                : "drag, or click two points"}{" "}
+          <span>
+            {tool === "trend" ? "Hold Shift: horizontal / vertical · " : ""}Esc
+            to cancel
+          </span>
         </div>
       )}
     </>

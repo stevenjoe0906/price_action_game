@@ -43,8 +43,9 @@ This specification incorporates the decisions agreed on October 20, 2026. The im
 
 ## Drawing toolbar
 
-- Provide a free custom toolbar on the chart: select, trendline, ray, horizontal/vertical lines, rectangle, Fibonacci retracement, and a percentage/price-change ruler.
+- Provide a free custom toolbar on the chart: select, trendline, ray, horizontal/vertical lines, rectangle, Fibonacci retracement, trend-based Fibonacci extension, and a percentage/price-change ruler.
 - Support drag-to-draw or two-point placement, live previews, selecting/moving drawings, endpoint editing, and colors.
+- Hold Shift while drawing a trendline or editing its endpoints to constrain it horizontally or vertically relative to the opposite anchor. Choose the closer axis in screen pixels. Support both drag and two-click placement, preview updates on Shift press/release without pointer movement, and exact final coordinates. Axis constraints take priority over magnet attraction; whole-object moves preserve geometry.
 - Keep drawings anchored to chart coordinates through pan, zoom, resize, and candle replay. Drawings must not influence orders or expose future candles.
 - Support hide/show, delete/clear, undo/redo, cancellation, reset view, and chart expansion. Drawings reset with a new chart/turn.
 - This is a custom toolbar on Lightweight Charts; the proprietary TradingView Advanced Charts toolbar is not a dependency.
@@ -105,7 +106,7 @@ This specification incorporates the decisions agreed on October 20, 2026. The im
 - Use a linear price scale and uniform native time-tick distribution; retain axis-aligned adaptive grid lines when zooming.
 - Add an Indicators control with EMA 20 enabled by default and a show/hide checkbox. Calculate from revealed closes only, update incrementally during replay, and rebuild on chart changes. No TradingView.com indicator catalog or Pine integration is required.
 - Add independent MACD (12, 26, 9) and Wilder RSI (14) checkboxes, initially hidden. Use separate resizable panes on the shared time axis; MACD includes signal and histogram, RSI uses 30/50/70 guides and a 0–100 scale. Calculate only from revealed closes.
-- Fibonacci retracement uses two anchors, supports both swing directions, and displays 0/23.6/38.2/50/61.8/78.6/100% levels extending right within the price pane. Reuse drawing move/resize/color/hide/delete/undo/redo/cancellation controls. Reveal actual level prices only after the turn ends.
+- Fibonacci retracement uses two anchors, supports both swing directions, and displays 0/50/100/150/200% levels extending right within the price pane. Reuse drawing move/resize/color/hide/delete/undo/redo/cancellation controls. Reveal actual level prices only after the turn ends.
 
 ## Issue #9 interface refinements
 
@@ -130,3 +131,9 @@ This specification incorporates the decisions agreed on October 20, 2026. The im
 ## Drawing magnet
 
 Provide Off (default), Weak, and Strong modes in the drawing toolbar. Weak snaps within 12 screen pixels; Strong selects the nearest visible OHLC value of the candle nearest the pointer horizontally. Use only revealed candle data in the price pane. Apply snapping to all drawing tools during creation and anchor editing; translate whole drawings without changing their shape. Show a ring at the snapped anchor. Ctrl/Command temporarily toggles snapping (Strong when Off). Leave empty chart space unsnapped. Indicator snapping is outside this feature's scope.
+
+## Measured-move extension
+
+- Provide Trend-Based Fib Extension with exactly 0 and 1 levels. Click A (start of Leg 1), B (end of Leg 1), C (end of pullback); also support dragging A–B followed by clicking C. Preview the dashed A–B–C path and levels while choosing C.
+- Level 0 is C. Level 1 is C + (B − A), using signed price distances for bullish and bearish projections. Retracement uses first anchor = 0, second anchor = 1, and its 2 level projects an equal range beyond the second anchor: A + 2 × (B − A).
+- Snap every anchor with the drawing magnet. Support independent A/B/C edits, whole-object movement preserving all anchors, colors, visibility, deletion, undo/redo, and cancellation. Commit all three anchors as one undoable drawing only after C is confirmed. Hide real prices until the turn ends.
