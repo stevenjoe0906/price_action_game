@@ -1,5 +1,12 @@
 "use client";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from "react";
 import {
   CandlestickSeries,
   LineSeries,
@@ -412,6 +419,45 @@ export default function PriceChart({
     };
   }, []);
   void revision;
+  const beginLineDrag = (
+    event: ReactPointerEvent<HTMLButtonElement>,
+    line: ChartLine,
+  ) => {
+    if (
+      event.button !== 0 ||
+      !line.draggable ||
+      !container.current ||
+      drag.current?.active
+    )
+      return;
+    const y = series.current?.priceToCoordinate(line.price);
+    if (y == null || !Number.isFinite(y)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    drag.current?.begin(
+      line.id,
+      line.price,
+      event.clientY - container.current.getBoundingClientRect().top,
+      y,
+    );
+  };
+  const adjustLinePrice = (
+    event: ReactKeyboardEvent<HTMLButtonElement>,
+    line: ChartLine,
+  ) => {
+    if (!line.draggable || !["ArrowUp", "ArrowDown"].includes(event.key))
+      return;
+    event.preventDefault();
+    event.stopPropagation();
+    const step =
+      Math.max(0.0001, line.price * 0.00001) * (event.shiftKey ? 10 : 1);
+    callbacks.current.onDragStart();
+    callbacks.current.onLine(
+      line.id,
+      +(line.price + (event.key === "ArrowUp" ? step : -step)).toFixed(6),
+    );
+  };
   const paneTop = (index: number) => {
     const pane = api.current?.panes()[index]?.getHTMLElement();
     return pane && container.current
@@ -551,33 +597,8 @@ export default function PriceChart({
                 style={{ top: y, color: l.color }}
                 title={`Drag anywhere on ${l.title}. Escape cancels. Arrow keys fine-tune the price.`}
                 aria-label={`Drag ${l.title}`}
-                onPointerDown={(e) => {
-                  if (e.button !== 0 || !container.current) return;
-                  e.preventDefault();
-                  e.stopPropagation();
-                  e.currentTarget.setPointerCapture(e.pointerId);
-                  drag.current?.begin(
-                    l.id,
-                    l.price,
-                    e.clientY - container.current.getBoundingClientRect().top,
-                    y,
-                  );
-                }}
-                onKeyDown={(event) => {
-                  if (!["ArrowUp", "ArrowDown"].includes(event.key)) return;
-                  event.preventDefault();
-                  event.stopPropagation();
-                  const step =
-                    Math.max(0.0001, l.price * 0.00001) *
-                    (event.shiftKey ? 10 : 1);
-                  callbacks.current.onDragStart();
-                  callbacks.current.onLine(
-                    l.id,
-                    +(
-                      l.price + (event.key === "ArrowUp" ? step : -step)
-                    ).toFixed(6),
-                  );
-                }}
+                onPointerDown={(event) => beginLineDrag(event, l)}
+                onKeyDown={(event) => adjustLinePrice(event, l)}
               >
                 <span className="chart-line-label">
                   {l.title} <span>↕</span>
@@ -608,6 +629,8 @@ export default function PriceChart({
                 }
                 paneHeight={api.current?.paneSize().height ?? 0}
                 axisWidth={api.current?.priceScale("right").width() ?? 80}
+                onDragStart={(event) => beginLineDrag(event, line)}
+                onPriceKeyDown={(event) => adjustLinePrice(event, line)}
                 onCancel={() => {
                   drag.current?.end(true);
                   onCancelLine(line.id);
