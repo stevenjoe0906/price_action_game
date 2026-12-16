@@ -18,6 +18,7 @@
   --drawing-accent: var(--accent);
   --drawing-green: var(--green);
   --drawing-red: var(--red);
+  --drawing-black: #111111;
   --mono: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
 }
 :root[data-theme="light"] {
@@ -2101,8 +2102,8 @@ select {
   flex-shrink: 0;
 }
 .drawing-colors {
-  display: grid;
-  grid-template-columns: 14px 14px;
+  display: flex;
+  flex-shrink: 0;
   gap: 6px;
   padding: 4px;
 }

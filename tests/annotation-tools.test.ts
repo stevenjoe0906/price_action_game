@@ -175,6 +175,16 @@ test("text annotations place, edit safely, move, recolor, cancel, and undo as ch
     ui.click("Save text");
     const text = () => ui.host.querySelector('[data-kind="text"]')!;
     assert.equal(text().querySelectorAll("tspan").length, 2);
+    assert.equal(text().querySelector("text")!.getAttribute("font-size"), "24");
+    assert.equal(
+      text().querySelector("text")!.getAttribute("fill"),
+      "var(--drawing-black)",
+    );
+    assert.equal(text().querySelector("rect")!.getAttribute("fill"), "#f4b8ce");
+    assert.equal(
+      text().querySelector("rect")!.getAttribute("fill-opacity"),
+      null,
+    );
     assert.equal(text().querySelector("script"), null);
     assert.equal(text().querySelector("tspan")!.textContent, "Breakout");
     ui.click("Edit text");
@@ -226,6 +236,15 @@ test("arrow markers have a single OHLC-snapped anchor and support move/hide/dele
       "translate(100, 300) scale(1, 1)",
     );
     assert.equal(up().querySelectorAll(".drawing-handle").length, 1);
+    assert.equal(
+      up().querySelector("path")!.getAttribute("fill"),
+      "var(--drawing-green)",
+    );
+    ui.click("blue drawing color");
+    assert.equal(
+      up().querySelector("path")!.getAttribute("fill"),
+      "var(--drawing-blue)",
+    );
     act(() => {
       mode.value = "off";
       mode.dispatchEvent(new ui.dom.window.Event("change", { bubbles: true }));
@@ -239,6 +258,16 @@ test("arrow markers have a single OHLC-snapped anchor and support move/hide/dele
     );
     ui.click("Arrow Down");
     ui.pointer(ui.svg, "pointerdown", 200, 100);
+    assert.equal(
+      ui.host
+        .querySelector('[data-kind="arrow-down"] path')!
+        .getAttribute("fill"),
+      "var(--drawing-red)",
+    );
+    assert.equal(
+      up().querySelector("path")!.getAttribute("fill"),
+      "var(--drawing-blue)",
+    );
     assert.equal(
       ui.host
         .querySelector('[data-kind="arrow-down"] path')!

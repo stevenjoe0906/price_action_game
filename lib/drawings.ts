@@ -10,7 +10,7 @@ export type DrawingKind =
   | "text"
   | "arrow-up"
   | "arrow-down";
-export type DrawingColor = "blue" | "accent" | "green" | "red";
+export type DrawingColor = "blue" | "accent" | "green" | "red" | "black";
 export type DrawingPoint = { logical: number; price: number };
 export type Drawing = {
   id: string;

@@ -23,6 +23,7 @@ import {
 
 import { snapDrawingPoint, type MagnetMode } from "@/lib/drawing-magnet";
 import FloatingDrawingToolbar from "./FloatingDrawingToolbar";
+import ChartTextAnnotation from "./ChartTextAnnotation";
 import { chartPrice } from "@/lib/chart-display";
 
 type Props = {
@@ -257,6 +258,9 @@ export default function ChartDrawings({
   const choose = (value: Tool) => {
     cancel();
     setTool(value);
+    if (value === "arrow-up") setColor("green");
+    else if (value === "arrow-down") setColor("red");
+    else if (value === "text") setColor("black");
     setHidden(false);
     if (value !== "cursor") {
       setSelected(null);
@@ -627,37 +631,12 @@ export default function ChartDrawings({
       >
         {drawing.kind === "text" ? (
           <g transform={`translate(${a.x}, ${a.y})`}>
-            <rect
-              x={-5}
-              y={-5}
-              width={Math.max(
-                30,
-                ...(drawing.text ?? "")
-                  .split("\n")
-                  .map((line) => line.length * 10 * textScale),
-              )}
-              height={
-                (drawing.text ?? "").split("\n").length * 24 * textScale + 10
-              }
-              fill="var(--panel)"
-              fillOpacity={active ? 0.8 : 0.01}
-              stroke={active ? stroke : "none"}
-              strokeDasharray="3 3"
-              pointerEvents="all"
+            <ChartTextAnnotation
+              text={drawing.text ?? ""}
+              color={stroke}
+              fontSize={24 * textScale}
+              selected={active}
             />
-            <text
-              fill={stroke}
-              fontSize={18 * textScale}
-              dominantBaseline="hanging"
-              pointerEvents="all"
-              style={{ userSelect: "none" }}
-            >
-              {(drawing.text ?? "").split("\n").map((line, index) => (
-                <tspan key={index} x={0} dy={index === 0 ? 0 : 24 * textScale}>
-                  {line || " "}
-                </tspan>
-              ))}
-            </text>
           </g>
         ) : drawing.kind === "arrow-up" || drawing.kind === "arrow-down" ? (
           <path
@@ -665,7 +644,7 @@ export default function ChartDrawings({
             transform={`translate(${a.x}, ${a.y}) scale(${textScale}, ${drawing.kind === "arrow-up" ? textScale : -textScale})`}
             stroke={stroke}
             strokeWidth={2}
-            fill="var(--panel)"
+            fill={stroke}
             pointerEvents="all"
           />
         ) : isFib ? (
@@ -971,7 +950,7 @@ export default function ChartDrawings({
         )}
         <div className="drawing-divider" />
         <div className="drawing-colors" aria-label="Drawing color">
-          {(["blue", "accent", "green", "red"] as DrawingColor[]).map(
+          {(["blue", "accent", "green", "red", "black"] as DrawingColor[]).map(
             (value) => (
               <button
                 key={value}
