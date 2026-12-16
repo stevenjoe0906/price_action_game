@@ -485,14 +485,20 @@ test("drawing toolbar places, previews, edits, hides, deletes, undoes, and measu
         close: 70,
       })),
     );
-    const mode = host.querySelector<HTMLSelectElement>(
-      '[aria-label="Drawing magnet mode"]',
-    )!;
-    const setMode = (value: string) =>
-      act(() => {
-        mode.value = value;
-        mode.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
-      });
+    const setMode = (value: string) => {
+      click("Drawing magnet mode");
+      const label =
+        value === "off"
+          ? "Magnet off"
+          : `${value[0].toUpperCase()}${value.slice(1)} magnet`;
+      act(() =>
+        dom.window.document
+          .querySelector<HTMLButtonElement>(
+            `[role="menuitemradio"][aria-label="${label}"]`,
+          )!
+          .click(),
+      );
+    };
     setMode("weak");
     click("Trendline");
     pointer(svg, "pointerdown", 102, 102);

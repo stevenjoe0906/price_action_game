@@ -43,7 +43,7 @@ This specification incorporates the decisions agreed on October 20, 2026. The im
 
 ## Drawing toolbar
 
-- Provide a free custom toolbar on the chart: select, trendline, ray, horizontal/vertical lines, rectangle, Fibonacci retracement, trend-based Fibonacci extension, and a percentage/price-change ruler.
+- Provide a free custom toolbar on the chart: select, trendline, ray, horizontal/vertical lines, rectangle, Fibonacci retracement, trend-based Fibonacci extension, text annotations, up/down arrow markers, and a percentage/price-change ruler.
 - Support drag-to-draw or two-point placement, live previews, selecting/moving drawings, endpoint editing, and colors.
 - Hold Shift while drawing a trendline or editing its endpoints to constrain it horizontally or vertically relative to the opposite anchor. Choose the closer axis in screen pixels. Support both drag and two-click placement, preview updates on Shift press/release without pointer movement, and exact final coordinates. Axis constraints take priority over magnet attraction; whole-object moves preserve geometry.
 - Keep drawings anchored to chart coordinates through pan, zoom, resize, and candle replay. Drawings must not influence orders or expose future candles.
@@ -130,10 +130,17 @@ This specification incorporates the decisions agreed on October 20, 2026. The im
 
 ## Drawing magnet
 
-Provide Off (default), Weak, and Strong modes in the drawing toolbar. Weak snaps within 12 screen pixels; Strong selects the nearest visible OHLC value of the candle nearest the pointer horizontally. Use only revealed candle data in the price pane. Apply snapping to all drawing tools during creation and anchor editing; translate whole drawings without changing their shape. Show a ring at the snapped anchor. Ctrl/Command temporarily toggles snapping (Strong when Off). Leave empty chart space unsnapped. Indicator snapping is outside this feature's scope.
+Provide Off (default), Weak, and Strong modes in the drawing toolbar. Use an icon-plus-mode button and a themed menu with full mode names, descriptions, and a selected checkmark. The menu must escape the toolbar scroll container, remain inside the viewport, support keyboard navigation and Escape, and dismiss on outside click. Weak snaps within 12 screen pixels; Strong selects the nearest visible OHLC value of the candle nearest the pointer horizontally. Use only revealed candle data in the price pane. Apply snapping to all drawing tools during creation and anchor editing; translate whole drawings without changing their shape. Show a ring at the snapped anchor. Ctrl/Command temporarily toggles snapping (Strong when Off). Leave empty chart space unsnapped. Indicator snapping is outside this feature's scope.
 
 ## Measured-move extension
 
 - Provide Trend-Based Fib Extension with exactly 0 and 1 levels. Click A (start of Leg 1), B (end of Leg 1), C (end of pullback); also support dragging A–B followed by clicking C. Preview the dashed A–B–C path and levels while choosing C.
 - Level 0 is C. Level 1 is C + (B − A), using signed price distances for bullish and bearish projections. Retracement uses first anchor = 0, second anchor = 1, and its 2 level projects an equal range beyond the second anchor: A + 2 × (B − A).
 - Snap every anchor with the drawing magnet. Support independent A/B/C edits, whole-object movement preserving all anchors, colors, visibility, deletion, undo/redo, and cancellation. Commit all three anchors as one undoable drawing only after C is confirmed. Hide real prices until the turn ends.
+
+
+## Floating toolbar and daily annotations
+
+- Use a horizontal floating drawing toolbar with a dedicated mouse/touch drag handle. Save its position in browser storage, constrain it to the price pane, and re-clamp after chart/toolbar resizing. On narrow charts, scroll the tools horizontally with the handle accessible. Support arrow-key repositioning, Home/double-click reset, and Escape/pointer-cancel/blur rollback of a toolbar drag.
+- Text: click to anchor, enter multiline text (maximum 500 characters), and save. Edit through double-click or the selected-text toolbar action. Ctrl/Command+Enter saves and Escape cancels. Text defaults to 24px black type on a persistent opaque pink background fitted to its rendered bounds. Text is plain text, never HTML. Cancelled or empty edits must not create history entries.
+- Arrow Up and Arrow Down: one-click placement with the tip at the anchor. Use a single movable anchor and screen-sized solid glyphs, green by default for up arrows and red for down arrows; retain custom recoloring. All new annotations support magnet snapping, move, color, hide/show, delete, undo/redo, and existing chart/turn reset behavior.

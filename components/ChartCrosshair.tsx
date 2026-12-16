@@ -85,7 +85,7 @@ export default function ChartCrosshair({
     const excluded = (event: PointerEvent) =>
       event.target instanceof Element &&
       !!event.target.closest(
-        ".drawing-toolbar, .chart-indicators, .chart-order-menu",
+        ".drawing-toolbar, .drawing-text-editor, .chart-indicators, .chart-order-menu",
       );
     const down = (event: PointerEvent) => {
       if (event.pointerType !== "touch") return;

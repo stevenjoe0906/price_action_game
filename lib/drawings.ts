@@ -6,8 +6,11 @@ export type DrawingKind =
   | "rectangle"
   | "measure"
   | "fib"
-  | "fib-extension";
-export type DrawingColor = "blue" | "accent" | "green" | "red";
+  | "fib-extension"
+  | "text"
+  | "arrow-up"
+  | "arrow-down";
+export type DrawingColor = "blue" | "accent" | "green" | "red" | "black";
 export type DrawingPoint = { logical: number; price: number };
 export type Drawing = {
   id: string;
@@ -16,6 +19,7 @@ export type Drawing = {
   to: DrawingPoint;
   /** Pullback anchor C for a trend-based extension; absent while placing A–B. */
   third?: DrawingPoint;
+  text?: string;
   color: DrawingColor;
 };
 export type DrawingHistory = {
