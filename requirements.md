@@ -130,7 +130,7 @@ This specification incorporates the decisions agreed on October 20, 2026. The im
 
 ## Drawing magnet
 
-Provide Off (default), Weak, and Strong modes in the drawing toolbar. Weak snaps within 12 screen pixels; Strong selects the nearest visible OHLC value of the candle nearest the pointer horizontally. Use only revealed candle data in the price pane. Apply snapping to all drawing tools during creation and anchor editing; translate whole drawings without changing their shape. Show a ring at the snapped anchor. Ctrl/Command temporarily toggles snapping (Strong when Off). Leave empty chart space unsnapped. Indicator snapping is outside this feature's scope.
+Provide Off (default), Weak, and Strong modes in the drawing toolbar. Use an icon-plus-mode button and a themed menu with full mode names, descriptions, and a selected checkmark. The menu must escape the toolbar scroll container, remain inside the viewport, support keyboard navigation and Escape, and dismiss on outside click. Weak snaps within 12 screen pixels; Strong selects the nearest visible OHLC value of the candle nearest the pointer horizontally. Use only revealed candle data in the price pane. Apply snapping to all drawing tools during creation and anchor editing; translate whole drawings without changing their shape. Show a ring at the snapped anchor. Ctrl/Command temporarily toggles snapping (Strong when Off). Leave empty chart space unsnapped. Indicator snapping is outside this feature's scope.
 
 ## Measured-move extension
 

@@ -101,6 +101,20 @@ async function setup(stored?: string) {
     return result;
   };
   const click = (label: string) => act(() => button(label).click());
+  const setMode = (value: string) => {
+    click("Drawing magnet mode");
+    const label =
+      value === "off"
+        ? "Magnet off"
+        : `${value[0].toUpperCase()}${value.slice(1)} magnet`;
+    act(() =>
+      dom.window.document
+        .querySelector<HTMLButtonElement>(
+          `[role="menuitemradio"][aria-label="${label}"]`,
+        )!
+        .click(),
+    );
+  };
   const pointer = (
     target: Element,
     type: string,
@@ -154,6 +168,7 @@ async function setup(stored?: string) {
     button,
     pointer,
     typeText,
+    setMode,
     key,
     close,
     locked: () => locked,
@@ -221,13 +236,7 @@ test("text annotations place, edit safely, move, recolor, cancel, and undo as ch
 test("arrow markers have a single OHLC-snapped anchor and support move/hide/delete/undo", async () => {
   const ui = await setup();
   try {
-    const mode = ui.host.querySelector<HTMLSelectElement>(
-      '[aria-label="Drawing magnet mode"]',
-    )!;
-    act(() => {
-      mode.value = "strong";
-      mode.dispatchEvent(new ui.dom.window.Event("change", { bubbles: true }));
-    });
+    ui.setMode("strong");
     ui.click("Arrow Up");
     ui.pointer(ui.svg, "pointerdown", 102, 302);
     const up = () => ui.host.querySelector('[data-kind="arrow-up"]')!;
@@ -245,10 +254,7 @@ test("arrow markers have a single OHLC-snapped anchor and support move/hide/dele
       up().querySelector("path")!.getAttribute("fill"),
       "var(--drawing-blue)",
     );
-    act(() => {
-      mode.value = "off";
-      mode.dispatchEvent(new ui.dom.window.Event("change", { bubbles: true }));
-    });
+    ui.setMode("off");
     ui.pointer(up().querySelector("path")!, "pointerdown", 100, 310);
     ui.pointer(ui.svg, "pointermove", 150, 330);
     ui.pointer(ui.svg, "pointerup", 150, 330);

@@ -24,6 +24,7 @@ import {
 import { snapDrawingPoint, type MagnetMode } from "@/lib/drawing-magnet";
 import FloatingDrawingToolbar from "./FloatingDrawingToolbar";
 import ChartTextAnnotation from "./ChartTextAnnotation";
+import DrawingMagnetMenu from "./DrawingMagnetMenu";
 import { chartPrice } from "@/lib/chart-display";
 
 type Props = {
@@ -857,27 +858,13 @@ export default function ChartDrawings({
             <Glyph path={t.path} />
           </button>
         ))}
-        <label
-          className={`drawing-magnet ${magnet !== "off" ? "active" : ""}`}
-          title={`Magnet: ${magnet}. Hold Ctrl/Command to temporarily toggle snapping.`}
-        >
-          <Glyph path="M5 10V6a7 7 0 0 1 14 0v4h-4V6a3 3 0 0 0-6 0v4ZM5 10v4h4v-4m6 0v4h4v-4" />
-          <span aria-hidden="true">
-            {magnet === "off" ? "–" : magnet === "weak" ? "W" : "S"}
-          </span>
-          <select
-            aria-label="Drawing magnet mode"
-            value={magnet}
-            onChange={(event) => {
-              setMagnet(event.target.value as MagnetMode);
-              setSnapTarget(null);
-            }}
-          >
-            <option value="off">Magnet off</option>
-            <option value="weak">Weak magnet</option>
-            <option value="strong">Strong magnet</option>
-          </select>
-        </label>
+        <DrawingMagnetMenu
+          mode={magnet}
+          onChange={(value) => {
+            setMagnet(value);
+            setSnapTarget(null);
+          }}
+        />
         <div className="drawing-divider" />
         <button
           aria-label="Undo drawing"
