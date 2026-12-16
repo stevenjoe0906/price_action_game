@@ -22,6 +22,7 @@ import {
 } from "@/lib/drawings";
 
 import { snapDrawingPoint, type MagnetMode } from "@/lib/drawing-magnet";
+import FloatingDrawingToolbar from "./FloatingDrawingToolbar";
 import { chartPrice } from "@/lib/chart-display";
 
 type Props = {
@@ -71,6 +72,9 @@ const tools: { id: Tool; name: string; path: string }[] = [
     name: "Trend-Based Fib Extension",
     path: "M3 19 9 10 14 15 21 4M14 4h8M14 15h8",
   },
+  { id: "text", name: "Text", path: "M4 5h16M12 5v16M8 21h8M4 5v3m16-3v3" },
+  { id: "arrow-up", name: "Arrow Up", path: "m12 3-9 10h6v8h6v-8h6Z" },
+  { id: "arrow-down", name: "Arrow Down", path: "m12 21-9-10h6V3h6v8h6Z" },
   {
     id: "measure",
     name: "Price range / percentage ruler",
@@ -112,6 +116,11 @@ export default function ChartDrawings({
   const [hidden, setHidden] = useState(false);
   const [color, setColor] = useState<DrawingColor>("blue");
   const [draft, setDraft] = useState<Drawing | null>(null);
+  const [textEditor, setTextEditor] = useState<{
+    drawing: Drawing;
+    isNew: boolean;
+    value: string;
+  } | null>(null);
   const [edit, setEdit] = useState<Edit | null>(null);
   const [dragging, setDragging] = useState(false);
   const svg = useRef<SVGSVGElement>(null);
@@ -203,6 +212,7 @@ export default function ChartDrawings({
     setSnapTarget(null);
     setDragging(false);
     setDraft(null);
+    setTextEditor(null);
     setEdit(null);
     down.current = null;
     setTool("cursor");
@@ -254,13 +264,13 @@ export default function ChartDrawings({
     }
   };
   useEffect(() => {
-    const locked = tool !== "cursor" || !!edit;
+    const locked = tool !== "cursor" || !!edit || !!textEditor;
     if (onNavigationLock) {
       onNavigationLock(locked);
       return () => onNavigationLock(false);
     }
     chart?.applyOptions({ handleScroll: !locked, handleScale: !locked });
-  }, [chart, tool, !!edit, onNavigationLock]);
+  }, [chart, tool, !!edit, !!textEditor, onNavigationLock]);
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
       if (
@@ -362,7 +372,13 @@ export default function ChartDrawings({
       to: p,
       color,
     };
-    if (tool === "horizontal" || tool === "vertical") {
+    if (tool === "text") {
+      setTextEditor({ drawing, isNew: true, value: "" });
+      setTool("cursor");
+      setSnapTarget(null);
+      return;
+    }
+    if (["horizontal", "vertical", "arrow-up", "arrow-down"].includes(tool)) {
       finish(drawing);
       return;
     }
@@ -397,6 +413,8 @@ export default function ChartDrawings({
         : snapped(raw, event);
     if (current.handle === "move")
       return moveDrawing(current.original, original, target);
+    if (["text", "arrow-up", "arrow-down"].includes(current.original.kind))
+      return { ...current.original, from: target, to: target };
     return { ...current.original, [current.handle]: target };
   };
   const validAnchors = (drawing: Drawing) =>
@@ -475,13 +493,16 @@ export default function ChartDrawings({
     drawing: Drawing,
     handle: Edit["handle"],
   ) => {
-    if (tool !== "cursor" || event.button !== 0 || down.current) return;
+    if (tool !== "cursor" || textEditor || event.button !== 0 || down.current)
+      return;
     rememberPointer(event);
     const p = point(event, false);
     if (!p || !svg.current) return;
     if (
       handle !== "move" &&
-      !["horizontal", "vertical"].includes(drawing.kind)
+      !["horizontal", "vertical", "text", "arrow-up", "arrow-down"].includes(
+        drawing.kind,
+      )
     ) {
       // Enlarged targets may overlap on short lines: choose the nearest endpoint.
       const bounds = svg.current.getBoundingClientRect();
@@ -513,6 +534,25 @@ export default function ChartDrawings({
     setColor(drawing.color);
     setEdit({ original: drawing, start: p, preview: drawing, handle });
   };
+  const openText = (drawing: Drawing) => {
+    cancel();
+    setSelected(drawing.id);
+    setColor(drawing.color);
+    setTextEditor({ drawing, isNew: false, value: drawing.text ?? "" });
+    onInteract();
+  };
+  const saveText = () => {
+    if (!textEditor || !textEditor.value.trim()) return;
+    const drawing = { ...textEditor.drawing, text: textEditor.value.trim() };
+    dispatch({ type: textEditor.isNew ? "add" : "update", drawing });
+    setSelected(drawing.id);
+    setTextEditor(null);
+    setTool("cursor");
+  };
+  const selectedText = history.present.find(
+    (d) => d.id === selected && d.kind === "text",
+  );
+  const editorPoint = textEditor && screen(textEditor.drawing.from);
   const all = [
     ...history.present.map((d) =>
       edit?.original.id === d.id ? edit.preview : d,
@@ -575,9 +615,60 @@ export default function ChartDrawings({
         className={`drawing-shape ${active ? "selected" : ""}`}
         data-kind={drawing.kind}
         onPointerDown={(event) => beginEdit(event, drawing, "move")}
+        onDoubleClick={
+          drawing.kind === "text"
+            ? (event) => {
+                event.stopPropagation();
+                openText(drawing);
+              }
+            : undefined
+        }
         style={{ color: stroke }}
       >
-        {isFib ? (
+        {drawing.kind === "text" ? (
+          <g transform={`translate(${a.x}, ${a.y})`}>
+            <rect
+              x={-5}
+              y={-5}
+              width={Math.max(
+                30,
+                ...(drawing.text ?? "")
+                  .split("\n")
+                  .map((line) => line.length * 10 * textScale),
+              )}
+              height={
+                (drawing.text ?? "").split("\n").length * 24 * textScale + 10
+              }
+              fill="var(--panel)"
+              fillOpacity={active ? 0.8 : 0.01}
+              stroke={active ? stroke : "none"}
+              strokeDasharray="3 3"
+              pointerEvents="all"
+            />
+            <text
+              fill={stroke}
+              fontSize={18 * textScale}
+              dominantBaseline="hanging"
+              pointerEvents="all"
+              style={{ userSelect: "none" }}
+            >
+              {(drawing.text ?? "").split("\n").map((line, index) => (
+                <tspan key={index} x={0} dy={index === 0 ? 0 : 24 * textScale}>
+                  {line || " "}
+                </tspan>
+              ))}
+            </text>
+          </g>
+        ) : drawing.kind === "arrow-up" || drawing.kind === "arrow-down" ? (
+          <path
+            d="M0 0 -12 12 -5 12 -5 28 5 28 5 12 12 12Z"
+            transform={`translate(${a.x}, ${a.y}) scale(${textScale}, ${drawing.kind === "arrow-up" ? textScale : -textScale})`}
+            stroke={stroke}
+            strokeWidth={2}
+            fill="var(--panel)"
+            pointerEvents="all"
+          />
+        ) : isFib ? (
           <>
             <polyline
               points={`${a.x},${a.y} ${b.x},${b.y}${c ? ` ${c.x},${c.y}` : ""}`}
@@ -730,7 +821,13 @@ export default function ChartDrawings({
           (
             [
               ["from", a],
-              ...(["horizontal", "vertical"].includes(drawing.kind)
+              ...([
+                "horizontal",
+                "vertical",
+                "text",
+                "arrow-up",
+                "arrow-down",
+              ].includes(drawing.kind)
                 ? []
                 : [["to", b]]),
               ...(c ? [["third", c]] : []),
@@ -764,10 +861,10 @@ export default function ChartDrawings({
   };
   return (
     <>
-      <div
-        className="drawing-toolbar"
-        role="toolbar"
-        aria-label="Chart drawing tools"
+      <FloatingDrawingToolbar
+        width={size.width}
+        height={size.height}
+        onInteract={onInteract}
       >
         {tools.map((t) => (
           <button
@@ -863,6 +960,15 @@ export default function ChartDrawings({
         >
           <Glyph path="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7" />
         </button>
+        {selectedText && (
+          <button
+            aria-label="Edit text"
+            title="Edit selected text"
+            onClick={() => openText(selectedText)}
+          >
+            <Glyph path="m4 16 12-12 4 4L8 20H4Z" />
+          </button>
+        )}
         <div className="drawing-divider" />
         <div className="drawing-colors" aria-label="Drawing color">
           {(["blue", "accent", "green", "red"] as DrawingColor[]).map(
@@ -875,6 +981,13 @@ export default function ChartDrawings({
                 style={{ background: `var(--drawing-${value})` }}
                 onClick={() => {
                   setColor(value);
+                  if (textEditor) {
+                    setTextEditor({
+                      ...textEditor,
+                      drawing: { ...textEditor.drawing, color: value },
+                    });
+                    return;
+                  }
                   const drawing = history.present.find(
                     (d) => d.id === selected,
                   );
@@ -904,7 +1017,7 @@ export default function ChartDrawings({
         >
           <Glyph path="M3 10a9 9 0 1 1 2 8M3 3v7h7" />
         </button>
-      </div>
+      </FloatingDrawingToolbar>
       <svg
         ref={svg}
         className={`drawing-overlay ${tool !== "cursor" ? "is-placing" : ""} ${selected || edit ? "is-editing" : ""}`}
@@ -951,10 +1064,71 @@ export default function ChartDrawings({
             )
             .map(renderDrawing)}
       </svg>
+      {textEditor && editorPoint && (
+        <form
+          className="drawing-text-editor"
+          role="dialog"
+          aria-label="Text annotation"
+          style={{
+            left: Math.max(0, Math.min(editorPoint.x, size.width - 290)),
+            top: Math.max(0, Math.min(editorPoint.y, size.height - 230)),
+            maxWidth: size.width || undefined,
+            maxHeight: size.height || undefined,
+          }}
+          onSubmit={(event) => {
+            event.preventDefault();
+            saveText();
+          }}
+          onPointerDown={(event) => event.stopPropagation()}
+          onKeyDown={(event) => {
+            event.stopPropagation();
+            if (event.key === "Escape") {
+              event.preventDefault();
+              setTextEditor(null);
+            } else if (
+              event.key === "Enter" &&
+              (event.ctrlKey || event.metaKey)
+            ) {
+              event.preventDefault();
+              saveText();
+            }
+          }}
+        >
+          <label htmlFor="drawing-text">Chart text</label>
+          <textarea
+            id="drawing-text"
+            aria-label="Annotation text"
+            autoFocus
+            maxLength={500}
+            rows={3}
+            value={textEditor.value}
+            onChange={(event) =>
+              setTextEditor({ ...textEditor, value: event.target.value })
+            }
+          />
+          <div>
+            <button type="submit" disabled={!textEditor.value.trim()}>
+              Save text
+            </button>
+            <button type="button" onClick={() => setTextEditor(null)}>
+              Cancel text
+            </button>
+          </div>
+          <small>
+            Enter for a new line · Ctrl/⌘+Enter to save · Esc to cancel
+          </small>
+        </form>
+      )}
       {tool !== "cursor" && (
         <div className="drawing-instruction" role="status">
           {tools.find((t) => t.id === tool)?.name}:{" "}
-          {["horizontal", "vertical"].includes(tool)
+          {[
+            "horizontal",
+            "vertical",
+            "text",
+            "arrow-up",
+            "arrow-down",
+          ].includes(tool)
             ? "click to place"
             : tool === "fib-extension"
               ? !draft

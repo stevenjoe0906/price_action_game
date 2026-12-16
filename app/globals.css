@@ -2036,7 +2036,7 @@ select {
 }
 .chart-workbench {
   position: relative;
-  padding-left: 48px;
+  padding-left: 0;
   min-height: 0;
   flex: 1;
 }
@@ -2049,23 +2049,28 @@ select {
 }
 .drawing-toolbar {
   position: absolute;
-  left: -48px;
-  top: 0;
-  bottom: 0;
-  width: 48px;
   display: flex;
-  flex-direction: column;
-  gap: 3px;
   align-items: center;
-  padding: 8px 3px;
+  width: max-content;
+  max-width: 100%;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
   background: var(--panel-raised);
-  border-right: 1px solid var(--border);
-  overflow-y: auto;
-  scrollbar-width: none;
-  z-index: 9;
+  box-shadow: 0 2px 6px #0002;
+  z-index: 11;
 }
-.drawing-toolbar > button {
-  width: 38px;
+.drawing-toolbar-tools {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.drawing-toolbar-tools > button,
+.drawing-toolbar-handle {
+  width: 32px;
   min-height: 34px;
   height: 34px;
   flex-shrink: 0;
@@ -2075,16 +2080,24 @@ select {
   background: transparent;
   padding: 5px;
 }
-.drawing-toolbar > button.active,
-.drawing-toolbar > button:hover {
+.drawing-toolbar-handle {
+  width: 20px;
+  padding: 2px;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.drawing-toolbar-handle:active { cursor: grabbing; }
+.drawing-toolbar-tools > button.active,
+.drawing-toolbar-tools > button:hover {
   color: var(--accent);
   background: color-mix(in srgb, var(--accent) 12%, transparent);
   border-color: color-mix(in srgb, var(--accent) 30%, transparent);
 }
 .drawing-divider {
-  width: 28px;
-  border-top: 1px solid var(--border);
-  margin: 5px 0;
+  height: 24px;
+  border-left: 1px solid var(--border);
+  margin: 0 3px;
   flex-shrink: 0;
 }
 .drawing-colors {
@@ -2214,15 +2227,9 @@ select {
   .theme-switch > span:last-child {
     display: none;
   }
-  .chart-workbench {
-    padding-left: 42px;
-  }
-  .drawing-toolbar {
-    width: 42px;
-    left: -42px;
-  }
-  .drawing-toolbar > button {
-    width: 34px;
+  .drawing-toolbar-tools > button {
+    width: 36px;
+    height: 40px;
   }
   .drawing-instruction {
     font-size: 0.75rem;
@@ -3307,3 +3314,32 @@ select {
 .drawing-magnet:focus-within {
   outline: 2px solid var(--drawing-blue);
 }
+
+.drawing-text-editor {
+  overflow-y: auto;
+  position: absolute;
+  z-index: 12;
+  display: grid;
+  gap: 8px;
+  width: 290px;
+  padding: 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--panel-raised);
+  box-shadow: 0 3px 12px #0003;
+  color: var(--text);
+}
+.drawing-text-editor textarea {
+  width: 100%;
+  min-width: 0;
+  resize: vertical;
+  padding: 6px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+}
+.drawing-text-editor > div { display: flex; gap: 8px; }
+.drawing-text-editor button { padding: 6px 10px; }
+.drawing-text-editor small { color: var(--muted); font-size: 11px; }
