@@ -19,6 +19,11 @@ test("downloader migrates BTC manifest, adds ETH, reuses archives and excludes u
   const root = await mkdtemp(path.join(tmpdir(), "market-downloader-"));
   try {
     await mkdir(path.join(root, "scripts"));
+    await mkdir(path.join(root, "lib"));
+    await writeFile(
+      path.join(root, "lib/markets.json"),
+      await readFile("lib/markets.json"),
+    );
     await mkdir(path.join(root, "public/data"), { recursive: true });
     await symlink(
       path.resolve("node_modules"),
@@ -79,6 +84,40 @@ test("downloader migrates BTC manifest, adds ETH, reuses archives and excludes u
     );
     assert.ok(second.stdout.includes("Cached ETHUSDT 2024-01"));
     assert.ok(!second.stdout.includes("FETCH"), "Second run needs no network");
+    assert.ok(!first.stdout.includes("XAUUSDT"), "Skip pre-listing months");
+
+    const added = await run(
+      process.execPath,
+      [
+        ...args.slice(0, -2),
+        "--symbols=XAUUSDT,XAGUSDT,QQQUSDT,SPYUSDT",
+        "--from=2025-12",
+        "--to=2026-04",
+      ],
+      { timeout: 10000 },
+    );
+    assert.ok(added.stdout.includes("Downloaded XAUUSDT 2026-01"));
+    assert.ok(added.stdout.includes("Downloaded XAGUSDT 2026-01"));
+    assert.ok(added.stdout.includes("Downloaded QQQUSDT 2026-04"));
+    assert.ok(added.stdout.includes("Downloaded SPYUSDT 2026-04"));
+    assert.ok(!added.stdout.includes("2025-12"));
+    assert.ok(!added.stdout.includes("QQQUSDT 2026-03"));
+    assert.ok(!added.stdout.includes("SPYUSDT 2026-03"));
+    const expanded = JSON.parse(
+      await readFile(path.join(root, "public/data/index.json"), "utf8"),
+    );
+    assert.deepEqual(Object.keys(expanded.symbols), [
+      "BTCUSDT",
+      "ETHUSDT",
+      "XAUUSDT",
+      "XAGUSDT",
+      "QQQUSDT",
+      "SPYUSDT",
+    ]);
+    assert.deepEqual(expanded.symbols.BTCUSDT, manifest.symbols.BTCUSDT);
+    assert.deepEqual(expanded.symbols.ETHUSDT, manifest.symbols.ETHUSDT);
+    assert.deepEqual(expanded.symbols.QQQUSDT.months, ["2026-04"]);
+    assert.deepEqual(expanded.symbols.SPYUSDT.months, ["2026-04"]);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

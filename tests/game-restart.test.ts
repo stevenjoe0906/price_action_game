@@ -6,7 +6,9 @@ import { createRoot } from "react-dom/client";
 import TradingGame from "../components/TradingGame";
 import type { Summary } from "../lib/storage";
 
-test("restart requires confirmation, retains trade history and rejects storage/data failures", async () => {
+test("restart requires confirmation, retains trade history and rejects storage/data failures", async (t) => {
+  t.mock.method(Math, "random", () => 0.99);
+  t.mock.method(Date, "now", () => Date.UTC(2026, 11, 23));
   const dom = new JSDOM('<div id="root"></div>', { url: "https://game.test" });
   const doc = dom.window.document;
   const old = new Map<string, PropertyDescriptor | undefined>();
@@ -73,6 +75,11 @@ test("restart requires confirmation, retains trade history and rejects storage/d
         .click(),
     );
     await click("Start a new game");
+    assert.equal(
+      doc.querySelector(".instrument strong")?.textContent,
+      "Hidden market",
+    );
+    assert.ok(!doc.querySelector(".instrument")?.textContent?.includes("SPY"));
     await click("Start trading");
     const risk = doc.querySelector(".risk-box")!;
     assert.ok(risk.textContent?.includes("Est. TP/SL ratio"));
@@ -121,6 +128,7 @@ test("restart requires confirmation, retains trade history and rejects storage/d
     assert.equal(archive.trades[0].reason, "Game restarted");
     assert.ok(archive.trades[0].plannedRatio! > 0);
     assert.equal(archive.trades[0].source?.factor, 1);
+    assert.equal(archive.trades[0].source?.symbol, "SPYUSDT");
     assert.equal(archive.trades.length, 1);
     assert.ok(Math.abs(archive.balance - 10000 - archive.trades[0].net) < 1e-8);
     await click("Statistics1");
@@ -141,6 +149,13 @@ test("restart requires confirmation, retains trade history and rejects storage/d
       if (trade < 30) assert.equal(button("Refresh chart").disabled, false);
     }
     assert.equal(stored().length, 2, "Finished game is archived once");
+    assert.equal(
+      doc.querySelector(".instrument strong")?.textContent,
+      "SPY / USDT",
+    );
+    assert.ok(
+      stored()[0].trades.every((trade) => trade.source?.symbol === "SPYUSDT"),
+    );
     await act(async () =>
       doc
         .querySelector<HTMLButtonElement>('[aria-label="Close dialog"]')!

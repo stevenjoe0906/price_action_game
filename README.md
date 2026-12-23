@@ -1,6 +1,6 @@
 # Price Action — Trading Lab
 
-A self-hosted BTCUSDT/ETHUSDT perpetual trading practice game. Built with Next.js, React, TypeScript, and TradingView Lightweight Charts. All trades are simulated in the browser. No accounts, API keys, database, or paid services.
+A self-hosted Binance perpetual trading practice game with BTCUSDT, ETHUSDT, XAUUSDT, XAGUSDT, QQQUSDT and SPYUSDT. Built with Next.js, React, TypeScript, and TradingView Lightweight Charts. All trades are simulated in the browser. No accounts, API keys, database, or paid services.
 
 ## Run locally
 
@@ -14,7 +14,7 @@ pnpm data:download
 pnpm dev
 ```
 
-Open **http://localhost:3000**. Downloading history is a one-time setup; rerunning it reuses validated existing archives. By default, it downloads monthly BTCUSDT and ETHUSDT USD-M perpetual 5-minute archives from January 2022 through the previous month (roughly 40–50 MB combined as of October 2026). The browser derives the other timeframes from complete 5-minute groups.
+Open **http://localhost:3000**. Downloading history is a one-time setup; rerunning it reuses validated existing archives. By default, it downloads 5-minute USD-M perpetual archives for all six markets, from January 2022 (or the contract's listing month, if later) through the previous month. The browser derives the other timeframes from complete 5-minute groups.
 
 A smaller/custom date range is supported:
 
@@ -58,7 +58,7 @@ cp .env.example .env
 docker compose up -d --build
 ```
 
-The container is published at **http://127.0.0.1:3002** on the server for a host Nginx reverse proxy. The first build installs dependencies, downloads free BTCUSDT and ETHUSDT history, and exports the website. The running container serves only static files with Nginx, includes an HTTP health check, and uses `restart: unless-stopped`. No database, API key, application backend, or data volume is needed. Settings and completed-game history remain in each browser.
+The container is published at **http://127.0.0.1:3002** on the server for a host Nginx reverse proxy. The first build installs dependencies, downloads free history for all six Binance perpetuals, and exports the website. The running container serves only static files with Nginx, includes an HTTP health check, and uses `restart: unless-stopped`. No database, API key, application backend, or data volume is needed. Settings and completed-game history remain in each browser.
 
 The defaults in `compose.yaml` and `.env.example` are `BIND_ADDRESS=127.0.0.1` and `PORT=3002`, mapping host port 3002 to container port 80. If you already have a `.env` file, update these two values explicitly: pulling repository changes does not overwrite your existing configuration. Run `docker compose up -d --build` after changes. To publish directly without a host proxy, change `BIND_ADDRESS` to `0.0.0.0` and permit the selected port in your firewall.
 
@@ -136,7 +136,7 @@ The page and scroll-panel boundaries suppress overscroll bounce/pull-to-refresh 
 ## Game rules
 
 - A new game starts with the saved **starting balance (10–100,000 USDT, whole numbers only; default 10,000)**. Balance carries across unlimited chart refreshes; the game ends after **30 completed trades**. Liquidation ends the game immediately. There is no manual End Game button.
-- Each chart randomly selects BTCUSDT or ETHUSDT from the installed data pack, with equal probability when both are present, then a historical start at or after January 1, 2022. It shows **500–1,500 initial candles**, repicking when history is insufficient. The initial final close is normalized to **100** using one fixed OHLC multiplier throughout the chart. Calendar dates are hidden during play. When the chart or game ends, chart axes, crosshair and OHLC values reveal real prices for the selected market and UTC dates using the original normalization factor; the visible candle history stays unchanged. The market symbol and asset icon are hidden before a game starts and during active replay, and revealed only after a chart or game ends. The separate introductory slogan area is removed.
+- Each chart randomly selects an eligible market from the installed data pack with equal probability, then a historical start at or after January 1, 2022 or its listing date, whichever is later. Markets without sufficient history for the selected interval are excluded; incomplete data packs are repicked when necessary. It shows **500–1,500 initial candles**, repicking when history is insufficient. The initial final close is normalized to **100** using one fixed OHLC multiplier throughout the chart. Calendar dates are hidden during play. When the chart or game ends, chart axes, crosshair and OHLC values reveal real prices for the selected market and UTC dates using the original normalization factor; the visible candle history stays unchanged. The market symbol and asset icon are hidden before a game starts and during active replay, and revealed only after a chart or game ends. The separate introductory slogan area is removed.
 - Replay has **no fixed candle limit**. Play at 1×, 2×, 5×, 10×, or 20×; one candle per second at 1×. **Space** toggles playback; **Right Arrow** or **Next** advances immediately when pressed, then repeats at the same selected 1×–20× rate as Play (one candle per second at 1×). Speed changes also update a running hold. Playback pauses in a hidden tab.
 - At the last available historical candle, pending orders cancel and positions close at the last visible price using normal costs. Refresh the chart to continue. Data gaps and connection errors pause replay without inventing prices.
 - **Refresh chart** is available whenever the unfinished game has no open position or pending order. Canceling an unfilled order unlocks chart refresh without consuming a trade. Balance, fees, trade history and captured images carry forward; drawings reset to the new chart. The final trade closes the game automatically and cancels all other pending entries, including any reversal remainder.
@@ -154,7 +154,7 @@ OHLC data cannot establish the intrabar price path. Protection on an existing po
 
 Cross margin uses total account equity with a fixed **0.5% maintenance rate**, candle prices rather than mark prices, and no tiered margin schedules. If liquidation and SL are both reachable, the closer adverse threshold wins; opening gaps beyond liquidation liquidate immediately. Negative post-liquidation account balances are floored at zero. These rules model practice, not a specific exchange's liquidation system.
 
-Prices and quantities are normalized: displayed **units are not literal BTC or ETH**. Scaling quantity inversely with normalized price preserves the simulated USDT P&L, percentage risk, fees, and margin relationships. New orders, liquidation calculations, and positions all use the same price scale.
+Prices and quantities are normalized: displayed **units are not literal underlying asset quantities**. Scaling quantity inversely with normalized price preserves the simulated USDT P&L, percentage risk, fees, and margin relationships. New orders, liquidation calculations, and positions all use the same price scale.
 
 Trade count and win rate use **fully closed position cycles**, net of entry/exit fees. Partial closes accumulate within that cycle. Reversing closes one cycle and starts another. Summary drawdown measures **trade-close balances**, not intrabar equity drawdown.
 
@@ -262,11 +262,29 @@ Each trade retains its entry-plan ratio for Statistics and CSV exports. Addition
 
 Account statistics now appear in **This game**, without a separate turn panel. **Restart game** opens a confirmation dialog. Confirming cancels pending orders, closes any open position at the last visible price using normal execution costs, and saves the record in Statistics before resetting to zero trades with the configured starting balance. Restarted games are labeled in history and exports and share the existing ten-game browser history limit. If data loading or saving fails, the current game remains available. An already completed, saved game is not archived again.
 
-## BTC and ETH replay packs
+## Supported perpetual markets
 
-`pnpm data:download` now downloads both markets by default and upgrades the existing BTC-only manifest without redownloading validated BTC archives. Run it again, rebuild, and refresh the page to enable ETH on an existing installation. For Docker deployment, rebuild after pulling the updated downloader; changing that script invalidates its data-stage cache. `--symbols=BTCUSDT` or `--symbols=ETHUSDT` restricts a download run, while preserving other previously downloaded markets.
+| Symbol | Underlying reference | History begins |
+| --- | --- | --- |
+| BTCUSDT | Bitcoin | Jan 2022 (game history floor) |
+| ETHUSDT | Ethereum | Jan 2022 (game history floor) |
+| XAUUSDT | Gold | Jan 2026 |
+| XAGUSDT | Silver | Jan 2026 |
+| QQQUSDT | Nasdaq-100 ETF | Apr 2026 |
+| SPYUSDT | S&P 500 ETF | Apr 2026 |
 
-Each chart refresh chooses a market independently; a game can contain both markets but is not forced to alternate. Existing BTC-only packs remain usable and select BTC until ETH is downloaded. Archive caches, API fallback, future replay, and source conversion metadata all follow the selected symbol. Trade review tables identify the market. Old saved games remain BTC. CSV exports add `initial_quantity_asset` for BTC or ETH; the legacy `initial_quantity_btc` column stays blank for ETH trades. The current hidden chart does not expose its symbol in trade exports.
+The metal and ETF-linked instruments use Binance perpetual prices, not spot-metal, ETF share, or CME futures prices. They trade around the clock, so the existing replay/accounting model is unchanged. The listing dates are maintained in `lib/markets.json` and shared by the browser and downloader.
+
+`pnpm data:download` downloads all six markets by default and preserves previous manifests and validated archives. To add just the four new markets to an existing installation:
+
+```sh
+pnpm data:download --symbols=XAUUSDT,XAGUSDT,QQQUSDT,SPYUSDT
+pnpm build
+```
+
+For Docker deployments, rebuild after pulling the updated project. The Docker data stage includes the shared market catalog. Older BTC-only or BTC/ETH data packs remain usable without redownloading or migrating existing files.
+
+A chart refresh independently selects among markets that can provide at least 500 historical candles plus a future candle at the chosen interval. For example, the new instruments do not yet qualify for the daily timeframe as of December 2026. They will automatically become eligible as more history is downloaded. Archive caches, API fallback, future replay, and source conversion metadata follow the selected symbol. Trade review and exports identify each trade's market, and the active chart stays blind. CSV exports report the asset quantity in `initial_quantity_asset`; the legacy `initial_quantity_btc` field is populated only for BTCUSDT.
 
 After the game ends, **New game** appears under **This game**, replacing **Restart game**. Revealed time-axis ticks use compact UTC times (`13:30`), day numbers, month names, or years according to zoom and date boundaries. The crosshair still shows the full UTC date and time, and active charts retain relative bar numbering.
 

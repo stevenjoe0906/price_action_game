@@ -8,13 +8,14 @@ import {
   INTERVALS,
   MARKET_SYMBOLS,
   futureCandles,
+  hasPotentialHistory,
   randomSession,
   seconds,
 } from "../lib/market";
 const root = path.resolve("public/data");
 const hasData = existsSync(path.join(root, "index.json"));
 test(
-  "real downloaded Binance archives replay correctly across all six intervals",
+  "real downloaded Binance archives replay correctly at eligible intervals for each market",
   { skip: !hasData },
   async () => {
     const originalFetch = globalThis.fetch,
@@ -42,6 +43,8 @@ test(
         if (symbol !== "BTCUSDT" && !index.symbols?.[symbol]?.months?.length)
           continue;
         for (const interval of INTERVALS) {
+          const months = index.symbols?.[symbol]?.months ?? index.months;
+          if (!hasPotentialHistory(symbol, interval, months)) continue;
           const session = await randomSession(interval, undefined, symbol);
           assert.equal(session.symbol, symbol);
           assert.equal(session.source, "local");

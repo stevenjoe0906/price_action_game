@@ -1,8 +1,10 @@
-// Download public monthly BTCUSDT/ETHUSDT perpetual archives for backend-free local replay.
+// Download public monthly Binance perpetual archives for backend-free local replay.
 import { mkdir, readFile, writeFile, rename, stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { unzipSync, strFromU8 } from "fflate";
+import markets from "../lib/markets.json" with { type: "json" };
+const supported = Object.keys(markets);
 const root = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   "..",
@@ -14,13 +16,13 @@ const get = (key, fallback) =>
   args.find((a) => a.startsWith(`${key}=`))?.split("=")[1] ?? fallback;
 const symbols = [
   ...new Set(
-    get("--symbols", "BTCUSDT,ETHUSDT")
+    get("--symbols", supported.join(","))
       .split(",")
       .map((s) => s.trim().toUpperCase()),
   ),
 ];
-if (!symbols.length || symbols.some((s) => !["BTCUSDT", "ETHUSDT"].includes(s)))
-  throw new Error("Use --symbols=BTCUSDT,ETHUSDT (or either market).");
+if (!symbols.length || symbols.some((s) => !supported.includes(s)))
+  throw new Error(`Use --symbols with any of: ${supported.join(",")}`);
 const now = new Date();
 const from = get("--from", "2022-01");
 const to = get(
@@ -41,7 +43,7 @@ try {
   previous = JSON.parse(await readFile(path.join(root, "index.json"), "utf8"));
 } catch {}
 const completed = Object.fromEntries(
-  ["BTCUSDT", "ETHUSDT"].map((symbol) => [
+  supported.map((symbol) => [
     symbol,
     new Set(
       previous.symbols?.[symbol]?.months ??
@@ -102,7 +104,9 @@ async function download({ month, symbol }) {
 }
 let failure;
 const jobs = symbols.flatMap((symbol) =>
-  months.map((month) => ({ symbol, month })),
+  months
+    .filter((month) => month >= markets[symbol].slice(0, 7))
+    .map((month) => ({ symbol, month })),
 );
 for (let i = 0; i < jobs.length; i += 4) {
   const results = await Promise.allSettled(jobs.slice(i, i + 4).map(download));

@@ -1,5 +1,6 @@
 import { unzipSync, strFromU8 } from "fflate";
 import type { Candle } from "./engine";
+import markets from "./markets.json";
 export const INTERVALS = ["5m", "15m", "30m", "1h", "4h", "1d"] as const;
 export type Interval = (typeof INTERVALS)[number];
 export const seconds = (interval: Interval) =>
@@ -11,9 +12,12 @@ export const seconds = (interval: Interval) =>
     "4h": 14400,
     "1d": 86400,
   })[interval];
-export const MARKET_SYMBOLS = ["BTCUSDT", "ETHUSDT"] as const;
-export type MarketSymbol = (typeof MARKET_SYMBOLS)[number];
-const EARLIEST = Date.UTC(2022, 0, 1);
+export type MarketSymbol = keyof typeof markets;
+export const MARKET_SYMBOLS = Object.keys(markets) as MarketSymbol[];
+export const earliestMarketTime = (symbol: MarketSymbol) =>
+  Date.parse(markets[symbol]);
+const MIN_HISTORY = 500;
+class InsufficientHistoryError extends Error {}
 type Raw = [
   number,
   string,
@@ -159,7 +163,10 @@ async function localMarkets(): Promise<MarketCatalog | null> {
             data.symbols?.[symbol]?.months ??
               (symbol === (data.symbol ?? "BTCUSDT") ? data.months : []),
           );
-          if (months.length) catalog[symbol] = months;
+          const eligibleMonths = months.filter(
+            (month) => month >= markets[symbol].slice(0, 7),
+          );
+          if (eligibleMonths.length) catalog[symbol] = eligibleMonths;
         }
         return Object.keys(catalog).length ? catalog : null;
       } catch {
@@ -232,6 +239,26 @@ const normalize = (rows: Candle[], factor: number) =>
   }));
 const monthOf = (time: number) =>
   new Date(time * 1000).toISOString().slice(0, 7);
+/** Upper bound only; actual complete candles are checked when opening a chart. */
+export function hasPotentialHistory(
+  symbol: MarketSymbol,
+  interval: Interval,
+  months?: string[],
+  now = Date.now(),
+): boolean {
+  if (months && !months.length) return false;
+  const ms = seconds(interval) * 1000;
+  const start = Math.max(
+    earliestMarketTime(symbol),
+    months ? Date.parse(`${months[0]}-01T00:00:00Z`) : 0,
+  );
+  // Avoid loading months for markets that cannot supply 500 bars and
+  // at least one future bar (especially newly listed daily charts).
+  const last = months ? new Date(`${months.at(-1)}-01T00:00:00Z`) : null;
+  if (last) last.setUTCMonth(last.getUTCMonth() + 1);
+  const end = Math.min(last?.getTime() ?? Infinity, now);
+  return Math.floor(end / ms) - Math.ceil(start / ms) >= MIN_HISTORY + 1;
+}
 export async function randomSession(
   interval: Interval,
   onProgress?: (message: string) => void,
@@ -239,37 +266,68 @@ export async function randomSession(
 ): Promise<MarketSession> {
   onProgress?.("Checking historical data…");
   const catalog = await localMarkets();
-  const available = catalog
-    ? MARKET_SYMBOLS.filter((symbol) => catalog[symbol]?.length)
-    : [...MARKET_SYMBOLS];
-  const symbol =
-    preferredSymbol ?? available[Math.floor(Math.random() * available.length)];
-  if (!available.includes(symbol))
-    throw new Error(
-      `No local history for ${symbol}. Run pnpm data:download and rebuild.`,
-    );
-  const months = catalog?.[symbol];
+  const available = MARKET_SYMBOLS.filter(
+    (symbol) =>
+      (!catalog || !!catalog[symbol]?.length) &&
+      hasPotentialHistory(symbol, interval, catalog?.[symbol]),
+  );
+  const candidates = preferredSymbol
+    ? available.filter((symbol) => symbol === preferredSymbol)
+    : available;
+  while (candidates.length) {
+    const index = preferredSymbol
+      ? 0
+      : Math.floor(Math.random() * candidates.length);
+    const [symbol] = candidates.splice(index, 1);
+    try {
+      return await symbolSession(
+        symbol,
+        interval,
+        catalog?.[symbol],
+        onProgress,
+      );
+    } catch (error) {
+      // A partial archive or late listing may contain less history than
+      // its month range suggests. Repick instead of failing an otherwise
+      // playable chart. Network and malformed-data errors remain visible.
+      if (!(error instanceof InsufficientHistoryError)) throw error;
+    }
+  }
+  throw new Error(
+    "Not enough available history for 500 candles and a future bar. Download more months with pnpm data:download or choose a shorter interval.",
+  );
+}
+async function symbolSession(
+  symbol: MarketSymbol,
+  interval: Interval,
+  months?: string[],
+  onProgress?: (message: string) => void,
+): Promise<MarketSession> {
   if (months) {
     // Uniform random timestamp over available months, then reject if insufficient history.
     const duration = seconds(interval);
     const start =
-      Math.max(EARLIEST, Date.parse(`${months[0]}-01T00:00:00Z`)) / 1000;
+      Math.max(
+        earliestMarketTime(symbol),
+        Date.parse(`${months[0]}-01T00:00:00Z`),
+      ) / 1000;
     onProgress?.("Loading historical archives…");
     const lastRows = await localMonth(
       months[months.length - 1],
       interval,
       symbol,
     );
-    if (!lastRows.length)
-      throw new Error(
-        "The data pack does not contain complete candles for this interval.",
-      );
+    if (!lastRows.length) throw new InsufficientHistoryError();
     const end = lastRows[lastRows.length - 1].time;
+    const firstPivot =
+      Math.ceil(start / duration) * duration + (MIN_HISTORY - 1) * duration;
+    const lastPivot = end - duration;
+    if (firstPivot > lastPivot) throw new InsufficientHistoryError();
     for (let attempt = 0; attempt < 30; attempt++) {
       const pivot =
-        Math.floor(
-          (start + Math.random() * (end - start - duration)) / duration,
-        ) * duration;
+        firstPivot +
+        Math.floor(Math.random() * (1 + (lastPivot - firstPivot) / duration)) *
+          duration;
       const month = monthOf(pivot);
       const index = months.indexOf(month);
       if (index < 0) continue;
@@ -309,7 +367,7 @@ export async function randomSession(
         if (batch.length < batchLimit) break;
       }
       rows = rows.slice(-1500);
-      if (rows.length < 500) continue;
+      if (rows.length < MIN_HISTORY) continue;
       const factor = 100 / rows[rows.length - 1].close;
       const candles = normalize(rows, factor);
       return {
@@ -323,17 +381,19 @@ export async function randomSession(
         endTime: end,
       };
     }
-    throw new Error(
-      "Not enough contiguous history for 500 candles. Download more months with pnpm data:download or choose a shorter interval.",
-    );
+    throw new InsufficientHistoryError();
   }
   onProgress?.("Loading public market data…");
   const ms = seconds(interval) * 1000;
   const latest = Math.floor(Date.now() / ms) * ms - ms;
+  const firstPivot =
+    Math.ceil(earliestMarketTime(symbol) / ms) * ms + (MIN_HISTORY - 1) * ms;
+  const lastPivot = latest - ms;
+  if (firstPivot > lastPivot) throw new InsufficientHistoryError();
   for (let attempt = 0; attempt < 5; attempt++) {
     const pivot =
-      Math.floor((EARLIEST + Math.random() * (latest - EARLIEST - ms)) / ms) *
-      ms;
+      firstPivot +
+      Math.floor(Math.random() * (1 + (lastPivot - firstPivot) / ms)) * ms;
     const rows = await request(
       {
         interval,
@@ -342,10 +402,10 @@ export async function randomSession(
       },
       symbol,
     );
-    if (rows.length < 500) continue;
+    if (rows.length < MIN_HISTORY) continue;
     const factor = 100 / +rows[rows.length - 1][4];
     const candles = convert(rows, factor);
-    if (candles.length < 500) continue;
+    if (candles.length < MIN_HISTORY) continue;
     return {
       symbol,
       candles,
@@ -355,7 +415,7 @@ export async function randomSession(
       source: "api",
     };
   }
-  throw new Error("Could not find 500 historical candles. Please repick.");
+  throw new InsufficientHistoryError();
 }
 export async function futureCandles(
   session: MarketSession,

@@ -1,27 +1,44 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { zipSync, strToU8 } from "fflate";
-import { randomSession, futureCandles } from "../lib/market";
+import {
+  randomSession,
+  futureCandles,
+  MARKET_SYMBOLS,
+  earliestMarketTime,
+} from "../lib/market";
 
-test("BTC and ETH are independently selected, cached, normalized and replayed", async () => {
+test("all six markets are independently selected, cached, normalized and replayed", async () => {
   const oldFetch = globalThis.fetch,
-    oldRandom = Math.random;
+    oldRandom = Math.random,
+    oldNow = Date.now;
+  Date.now = () => Date.UTC(2026, 11, 23);
   const downloads = new Map<string, number>();
+  const months = Object.fromEntries(
+    MARKET_SYMBOLS.map((symbol) => [
+      symbol,
+      symbol === "BTCUSDT" || symbol === "ETHUSDT" ? "2024-01" : "2026-05",
+    ]),
+  );
   globalThis.fetch = (async (input: string | URL | Request) => {
     const url = String(input);
     if (url === "/data/index.json")
       return Response.json({
         version: 2,
-        symbols: {
-          BTCUSDT: { months: ["2024-01"] },
-          ETHUSDT: { months: ["2024-01"] },
-        },
+        symbols: Object.fromEntries(
+          MARKET_SYMBOLS.map((symbol) => [
+            symbol,
+            { months: [months[symbol]] },
+          ]),
+        ),
       });
-    const symbol = url.includes("ETHUSDT") ? "ETHUSDT" : "BTCUSDT";
-    assert.equal(url, `/data/${symbol}-5m-2024-01.zip`);
+    const symbol = MARKET_SYMBOLS.find((symbol) =>
+      url.startsWith(`/data/${symbol}-`),
+    )!;
+    assert.equal(url, `/data/${symbol}-5m-${months[symbol]}.zip`);
     downloads.set(symbol, (downloads.get(symbol) ?? 0) + 1);
-    const start = Date.UTC(2024, 0, 1);
-    const price = symbol === "BTCUSDT" ? 40000 : 2000;
+    const start = Date.parse(`${months[symbol]}-01T00:00:00Z`);
+    const price = 100 + MARKET_SYMBOLS.indexOf(symbol) * 100;
     return new Response(
       zipSync({
         "candles.csv": strToU8(
@@ -35,31 +52,36 @@ test("BTC and ETH are independently selected, cached, normalized and replayed", 
     );
   }) as typeof fetch;
   try {
-    Math.random = () => 0.2;
-    const btc = await randomSession("5m");
-    Math.random = () => 0.8;
-    const eth = await randomSession("5m");
-    assert.equal(btc.symbol, "BTCUSDT");
-    assert.equal(eth.symbol, "ETHUSDT");
-    assert.ok(btc.factor !== eth.factor);
-    for (const session of [btc, eth]) {
-      assert.equal(session.candles.at(-1)!.close, 100);
+    for (const [i, symbol] of MARKET_SYMBOLS.entries()) {
+      // Use a nonzero timestamp pick so each archive starts with ample history.
+      let pickMarket = true;
+      Math.random = () => {
+        if (pickMarket) {
+          pickMarket = false;
+          return (i + 0.5) / MARKET_SYMBOLS.length;
+        }
+        return 0.5;
+      };
+      const session = await randomSession("5m");
+      assert.equal(session.symbol, symbol);
+      assert.equal(session.candles.length, 1500);
+      assert.ok(session.candles[0].time * 1000 >= earliestMarketTime(symbol));
+      assert.ok(Math.abs(session.candles.at(-1)!.close - 100) < 1e-10);
       const next = await futureCandles(session, session.cursor);
       assert.equal(next[0].time, session.cursor + 300);
       assert.ok(Math.abs(next[0].close - 100 - session.factor) < 1e-10);
+      await randomSession("15m", undefined, symbol);
     }
-    await Promise.all([
-      randomSession("15m", undefined, "ETHUSDT"),
-      randomSession("15m", undefined, "BTCUSDT"),
-      randomSession("15m", undefined, "ETHUSDT"),
-    ]);
+    assert.deepEqual([...downloads.values()], [1, 1, 1, 1, 1, 1]);
+    await assert.rejects(randomSession("1d"), /Not enough available history/);
     assert.deepEqual(
       [...downloads.values()],
-      [1, 1],
-      "Timeframes reuse each symbol’s archive independently",
+      [1, 1, 1, 1, 1, 1],
+      "Short packs need no daily archive requests",
     );
   } finally {
     globalThis.fetch = oldFetch;
     Math.random = oldRandom;
+    Date.now = oldNow;
   }
 });
