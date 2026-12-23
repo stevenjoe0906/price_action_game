@@ -7,11 +7,9 @@ import { screenshotFilename } from "@/lib/game-export";
 export default function TradeScreenshot({
   id,
   number,
-  tradeId,
 }: {
   id?: string;
   number: number;
-  tradeId: number;
 }) {
   const [open, setOpen] = useState(false);
   const [url, setUrl] = useState<string | null>(null);
@@ -66,7 +64,7 @@ export default function TradeScreenshot({
                     <a
                       className="secondary-button"
                       href={url}
-                      download={screenshotFilename(number - 1, tradeId)
+                      download={screenshotFilename(number - 1)
                         .split("/")
                         .at(-1)}
                     >

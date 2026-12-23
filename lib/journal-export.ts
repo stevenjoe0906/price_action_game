@@ -14,7 +14,7 @@ export async function exportJournal(
     summary.trades.map(async (trade, index) => {
       const image = trade.screenshotId ? await read(trade.screenshotId) : null;
       if (image)
-        files[screenshotFilename(index, trade.id)] = new Uint8Array(
+        files[screenshotFilename(index)] = new Uint8Array(
           await image.arrayBuffer(),
         );
       else missingCharts.push(index + 1);
@@ -32,7 +32,7 @@ export async function exportJournal(
         missingCharts,
         trades: trades.map((t, i) => ({
           ...t,
-          screenshot: t.screenshotId ? screenshotFilename(i, t.id) : null,
+          screenshot: t.screenshotId ? screenshotFilename(i) : null,
         })),
       },
       null,

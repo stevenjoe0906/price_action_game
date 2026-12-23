@@ -2320,11 +2320,7 @@ function SummaryView({
                     <td className={tone(t.net)}>{signed(t.net)}</td>
                     <td>{t.reason}</td>
                     <td>
-                      <TradeScreenshot
-                        id={t.screenshotId}
-                        number={index + 1}
-                        tradeId={t.id}
-                      />
+                      <TradeScreenshot id={t.screenshotId} number={index + 1} />
                     </td>
                   </tr>
                 ))}

@@ -102,8 +102,8 @@ export function summaryCsv(s: Summary) {
     ],
   ]);
 }
-export const screenshotFilename = (index: number, id: number) =>
-  `charts/trade-${String(index + 1).padStart(2, "0")}-${id}.png`;
+export const screenshotFilename = (index: number) =>
+  `charts/trade-${String(index + 1).padStart(2, "0")}.png`;
 export function tradesCsv(s: Summary) {
   s = upgradeSummary(s);
   return csv([
@@ -158,7 +158,7 @@ export function tradesCsv(s: Summary) {
         t.plannedRatio,
         f ? t.qty * f : null,
         t.balance,
-        t.screenshotId ? screenshotFilename(i, t.id) : null,
+        t.screenshotId ? screenshotFilename(i) : null,
       ];
     }),
   ]);
