@@ -2,6 +2,13 @@
 import dynamic from "next/dynamic";
 import { averageRatio, formatRatio, profitLossRatio } from "@/lib/trade-ratio";
 import SummaryExport from "./SummaryExport";
+import TradeScreenshot from "./TradeScreenshot";
+import { tradeBalances } from "@/lib/game-export";
+import {
+  screenshotId,
+  saveTradeScreenshot,
+  removeTradeScreenshots,
+} from "@/lib/trade-screenshots";
 import { chartPrice } from "@/lib/chart-display";
 import ResizableChartPanels from "./ResizableChartPanels";
 import { useTouchLayout } from "@/lib/use-touch-layout";
@@ -21,7 +28,11 @@ import {
   closePosition,
   createGame,
   equity,
-  finishTurn,
+  finishChart,
+  finishGame,
+  canRefreshChart,
+  refreshChart,
+  TRADES_PER_GAME,
   INITIAL_BALANCE,
   MIN_STARTING_BALANCE,
   MAX_STARTING_BALANCE,
@@ -31,7 +42,6 @@ import {
   margin,
   modifyProtection,
   restoreProtection,
-  nextTurn,
   slip,
   submitOrder,
   unrealized,
@@ -263,7 +273,18 @@ export default function TradingGame() {
   const [session, setSession] = useState<MarketSession | null>(null);
   const sessionRef = useRef<MarketSession | null>(null);
   const buffer = useRef<Candle[]>([]);
-  const turnFillStart = useRef(0);
+  const chartFillStart = useRef(0);
+  const chartTradeStart = useRef(0);
+  const [chartRevision, setChartRevision] = useState(0);
+  const capture = useRef<(() => Promise<Blob>) | null>(null);
+  const registerCapture = useCallback((fn: (() => Promise<Blob>) | null) => {
+    capture.current = fn;
+  }, []);
+  const capturing = useRef(false);
+  const [captureJob, setCaptureJob] = useState<{
+    ids: string[];
+    resolve: () => void;
+  } | null>(null);
   const [loading, setLoading] = useState(false);
   const [loadMessage, setLoadMessage] = useState("Finding your first chart…");
   const locked = useRef(false);
@@ -300,30 +321,91 @@ export default function TradingGame() {
   const hold = useRef<ReturnType<typeof createReplayTimer> | null>(null);
   const speedRef = useRef(speed);
   speedRef.current = speed;
-  const commit = useCallback((g: Game) => {
-    if (g.status !== "active" && sessionRef.current) {
-      const market = sessionRef.current;
-      g = {
-        ...g,
-        turns: g.turns.map((turn) =>
-          turn.number === g.turn
-            ? {
-                ...turn,
-                factor: market.factor,
-                interval: market.interval,
-                symbol: market.symbol ?? "BTCUSDT",
-              }
-            : turn,
+  const saveJournalSummary = (summary: Summary) => {
+    const previous = loadSummaries();
+    const all = saveSummary(summary);
+    const retained = new Set(all.map((s) => s.id));
+    void removeTradeScreenshots(
+      previous
+        .filter((s) => !retained.has(s.id))
+        .flatMap((s) =>
+          s.trades.flatMap((t) => (t.screenshotId ? [t.screenshotId] : [])),
         ),
-      };
-    }
+    );
+    return all;
+  };
+  const withScreenshotIds = (g: Game, previousCount: number): Game => ({
+    ...g,
+    trades: g.trades.map((t, i) =>
+      i >= previousCount && !t.screenshotId
+        ? { ...t, screenshotId: screenshotId() }
+        : t,
+    ),
+  });
+  const commit = useCallback((g: Game): Promise<void> => {
+    const previousCount = gameRef.current?.trades.length ?? 0;
+    if (g.trades.length > previousCount)
+      g = withScreenshotIds(g, previousCount);
+    const ids = g.trades
+      .slice(previousCount)
+      .flatMap((t) => (t.screenshotId ? [t.screenshotId] : []));
     gameRef.current = g;
     setGame(g);
     if (g.notice) setToast(g.notice);
+    if (!ids.length) return Promise.resolve();
+    // Freeze the replay at the exit candle until the complete chart image is read.
+    capturing.current = true;
+    setPlaying(false);
+    hold.current?.stop();
+    hold.current = null;
+    setActivityVisible(false);
+    setTicket(false);
+    return new Promise<void>((resolve) => setCaptureJob({ ids, resolve }));
   }, []);
   useEffect(() => {
+    if (!captureJob) return;
+    let live = true;
+    const frame = () =>
+      new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    const task = async () => {
+      try {
+        if (!capture.current || typeof requestAnimationFrame === "undefined")
+          throw new Error("Chart unavailable");
+        // Chart data effects and overlay position updates must settle first.
+        await frame();
+        await frame();
+        if (!live) return;
+        if (!capture.current) throw new Error("Chart unavailable");
+        const image = await capture.current();
+        const persisted = await Promise.all(
+          captureJob.ids.map((id) => saveTradeScreenshot(id, image)),
+        );
+        if (live && persisted.some((ok) => !ok))
+          setToast(
+            "Chart captured in memory only. Export the journal before reloading.",
+          );
+      } catch {
+        if (live)
+          setToast(
+            "Could not capture this exit chart. The trade record is saved without an image.",
+          );
+      } finally {
+        if (live) {
+          capturing.current = false;
+          setCaptureJob(null);
+          captureJob.resolve();
+        }
+      }
+    };
+    void task();
+    return () => {
+      live = false;
+    };
+  }, [captureJob]);
+  useEffect(() => {
     setSettings(loadSettings());
-    setSaved(loadSummaries());
+    const summaries = loadSummaries();
+    setSaved(summaries);
   }, []);
   useEffect(() => {
     document.documentElement.style.fontSize = `${16 * DISPLAY_SIZES[settings.displaySize]}px`;
@@ -359,13 +441,13 @@ export default function TradingGame() {
     );
   }, [game?.position?.tp]);
   useEffect(() => {
-    if (game?.status === "finished" && !summarySaved.current) {
+    if (game?.status === "finished" && !summarySaved.current && !captureJob) {
       summarySaved.current = true;
       const summary = summarize(game);
       setSelected(summary);
       setModal("history");
       try {
-        setSaved(saveSummary(summary));
+        setSaved(saveJournalSummary(summary));
       } catch {
         setToast(
           "Game completed, but browser storage is unavailable. This summary will be lost on refresh.",
@@ -373,7 +455,7 @@ export default function TradingGame() {
         setSaved((previous) => [summary, ...previous].slice(0, 10));
       }
     }
-  }, [game]);
+  }, [game, captureJob]);
   useEffect(() => {
     if (modal) {
       setPlaying(false);
@@ -381,17 +463,14 @@ export default function TradingGame() {
       hold.current = null;
     }
   }, [modal]);
-  const loadTurn = async (mode: "new" | "next" | "repick" | "restart") => {
-    if (locked.current) return;
-    if (
-      mode === "repick" &&
-      (gameRef.current?.traded || gameRef.current?.status !== "active")
-    )
-      return;
-    if (mode === "next" && gameRef.current?.status !== "turn-ended") return;
+  const loadChart = async (mode: "new" | "refresh" | "restart") => {
+    if (locked.current || capturing.current) return;
+    if (mode === "refresh" && !canRefreshChart(gameRef.current)) return;
     locked.current = true;
     setLoading(true);
     setPlaying(false);
+    hold.current?.stop();
+    hold.current = null;
     setError("");
     try {
       const s = await randomSession(
@@ -399,55 +478,50 @@ export default function TradingGame() {
         setLoadMessage,
       );
       const last = s.candles[s.candles.length - 1];
+      const source = {
+        factor: s.factor,
+        interval: s.interval,
+        symbol: s.symbol ?? "BTCUSDT",
+      };
       let g: Game;
-      if (mode === "next" && gameRef.current)
-        g = nextTurn(gameRef.current, last.close, last.time);
-      else if (mode === "repick" && gameRef.current)
-        g = {
-          ...gameRef.current,
-          last: last.close,
-          time: last.time,
-          bars: 0,
-          notice: "",
-        };
-      else {
+      if (mode === "refresh" && gameRef.current) {
+        g = refreshChart(gameRef.current, last.close, last.time, source);
+      } else {
         if (mode === "restart" && gameRef.current && !summarySaved.current) {
-          const ended = finishTurn(gameRef.current);
-          const market = sessionRef.current;
-          if (market)
-            ended.turns = ended.turns.map((turn) =>
-              turn.number === ended.turn
-                ? {
-                    ...turn,
-                    factor: market.factor,
-                    interval: market.interval,
-                    symbol: market.symbol ?? "BTCUSDT",
-                  }
-                : turn,
-            );
+          const ended = withScreenshotIds(
+            finishGame(gameRef.current),
+            gameRef.current.trades.length,
+          );
           const archive = { ...summarize(ended), restarted: true };
+          let all: Summary[];
           try {
-            setSaved(saveSummary(archive));
+            all = saveJournalSummary(archive);
           } catch {
-            // Preserve the current game when durable storage cannot be written.
             throw new Error(
               "Could not save the trade record. Restart canceled; free browser storage and try again.",
             );
           }
+          summarySaved.current = true;
+          setSaved(all);
+          // Finish and capture on the old chart before replacing it.
+          await commit(ended);
         }
         g = createGame(
           last.close,
           last.time,
           settingsRef.current.startingBalance,
+          source,
         );
         summarySaved.current = false;
       }
       sessionRef.current = s;
       setSession(s);
       buffer.current = [];
-      turnFillStart.current = g.fills.length;
+      chartFillStart.current = g.fills.length;
+      chartTradeStart.current = g.trades.length;
+      setChartRevision((v) => v + 1);
       setCandles(s.candles);
-      commit(g);
+      void commit(g);
       setTicket(false);
       setOrderType(DEFAULT_ORDER_TYPE);
       setEntry("100");
@@ -464,6 +538,7 @@ export default function TradingGame() {
   const step = useCallback(async () => {
     if (
       locked.current ||
+      capturing.current ||
       gameRef.current?.status !== "active" ||
       !sessionRef.current
     )
@@ -478,14 +553,16 @@ export default function TradingGame() {
           gameRef.current.time,
         );
         if (!buffer.current.length) {
-          commit(finishTurn(gameRef.current));
+          const next = finishChart(gameRef.current);
+          commit(next);
           setPlaying(false);
           setTicket(false);
-          setToast(
-            sessionRef.current.source === "local"
-              ? "End of downloaded history reached. This turn is complete."
-              : "Latest closed candle reached. This turn is complete.",
-          );
+          if (next.status !== "finished")
+            setToast(
+              sessionRef.current.source === "local"
+                ? "End of downloaded history reached. Refresh the chart to continue."
+                : "Latest closed candle reached. Refresh the chart to continue.",
+            );
           return;
         }
       }
@@ -496,11 +573,11 @@ export default function TradingGame() {
         sessionRef.current.endTime ??
         Math.floor(Date.now() / (duration * 1000)) * duration - duration;
       if (next.status === "active" && candle.time >= end) {
-        next = finishTurn(next);
+        next = finishChart(next);
         setToast(
           sessionRef.current.source === "local"
-            ? "End of downloaded history reached. This turn is complete."
-            : "Latest closed candle reached. This turn is complete.",
+            ? "End of downloaded history reached. Refresh the chart to continue."
+            : "Latest closed candle reached. Refresh the chart to continue.",
         );
       }
       commit(next);
@@ -555,7 +632,7 @@ export default function TradingGame() {
             e.target.isContentEditable))
       )
         return;
-      if (gameRef.current?.status !== "active") return;
+      if (capturing.current || gameRef.current?.status !== "active") return;
       if (e.code === "Space") {
         e.preventDefault();
         if (!e.repeat) {
@@ -595,6 +672,7 @@ export default function TradingGame() {
     };
   }, [beginHold, stopHold, modal]);
   const safe = (action: (g: Game) => Game) => {
+    if (locked.current || capturing.current) return;
     try {
       if (gameRef.current) {
         commit(action(gameRef.current));
@@ -603,13 +681,6 @@ export default function TradingGame() {
     } catch (e) {
       setError(e instanceof Error ? e.message : "Operation failed.");
     }
-  };
-  const finish = () => {
-    if (locked.current) return;
-    stopHold();
-    setPlaying(false);
-    safe(finishTurn);
-    setTicket(false);
   };
   const changeSide = (s: Side) => {
     setSide(s);
@@ -633,7 +704,12 @@ export default function TradingGame() {
     setError("");
   };
   const onCancelLine = (id: string) => {
-    if (locked.current || gameRef.current?.status !== "active") return;
+    if (
+      locked.current ||
+      capturing.current ||
+      gameRef.current?.status !== "active"
+    )
+      return;
     if (id === "draft-entry") {
       cancelTicket();
       return;
@@ -652,7 +728,12 @@ export default function TradingGame() {
     }
   };
   const addPositionProtection = (kind: "sl" | "tp") => {
-    if (locked.current || gameRef.current?.status !== "active") return;
+    if (
+      locked.current ||
+      capturing.current ||
+      gameRef.current?.status !== "active"
+    )
+      return;
     safe((g) => restoreProtection(g, kind));
   };
   const startTicket = () => {
@@ -664,7 +745,12 @@ export default function TradingGame() {
     type: ChartOrderType,
     clicked: number,
   ) => {
-    if (locked.current || gameRef.current?.status !== "active") return;
+    if (
+      locked.current ||
+      capturing.current ||
+      gameRef.current?.status !== "active"
+    )
+      return;
     const draft = orderDraft(direction, type, clicked);
     setPlaying(false);
     stopHold();
@@ -709,7 +795,7 @@ export default function TradingGame() {
     setTp((e * (side === "long" ? 1.01 : 0.99)).toFixed(4));
   };
   const placeOrder = () => {
-    if (locked.current) return;
+    if (locked.current || capturing.current) return;
     try {
       if (!gameRef.current) return;
       const next = submitOrder(gameRef.current, {
@@ -742,6 +828,7 @@ export default function TradingGame() {
     else if (id === "position-tp") setPositionTP(String(p));
   };
   const onLine = (id: string, p: number) => {
+    if (capturing.current || locked.current) return;
     if (id.startsWith("draft-")) {
       onLinePreview(id, p);
       return;
@@ -822,6 +909,7 @@ export default function TradingGame() {
   const wins = closed.filter((t) => t.net > 0).length;
   const last = candles[candles.length - 1];
   const active = game?.status === "active";
+  const refreshEnabled = canRefreshChart(game) && !loading && !captureJob;
   const revealSymbol = !!game && game.status !== "active";
   const plannedEntry =
     orderType === "market"
@@ -858,6 +946,7 @@ export default function TradingGame() {
           </button>
           <button
             className="history-button"
+            disabled={!!captureJob}
             onClick={() => {
               setSelected(null);
               setModal("history");
@@ -914,7 +1003,9 @@ export default function TradingGame() {
           touchLayout={touchLayout}
           activityVisible={activityVisible}
         >
-          <section className="chart-panel panel">
+          <section
+            className={`chart-panel panel${captureJob ? " capturing-chart" : ""}`}
+          >
             <div className="chart-heading">
               <div className="instrument">
                 <span
@@ -950,8 +1041,8 @@ export default function TradingGame() {
                   <Icon name="help" size={18} />
                   <span className="tooltip" id="blind-mode-help" role="tooltip">
                     {revealSymbol
-                      ? "Turn complete. Real prices and UTC dates are now visible."
-                      : "Prices are normalized to 100 and dates are hidden during play. Real prices and UTC dates are revealed after the turn."}
+                      ? "Chart complete. Real prices and UTC dates are now visible."
+                      : "Prices are normalized to 100 and dates are hidden during play. Real prices and UTC dates are revealed when replay ends."}
                   </span>
                 </button>
                 <span className="interval-badge">
@@ -1043,13 +1134,14 @@ export default function TradingGame() {
             </div>
             {candles.length ? (
               <PriceChart
-                key={`${session?.symbol ?? "BTCUSDT"}-${session?.cursor}`}
+                key={chartRevision}
                 candles={candles}
+                onCaptureReady={registerCapture}
                 revealFactor={revealSymbol ? session?.factor : null}
                 lines={lines}
                 fills={
                   game?.fills
-                    .slice(turnFillStart.current)
+                    .slice(chartFillStart.current)
                     .filter(
                       (f) =>
                         f.time >= candles[0].time &&
@@ -1067,7 +1159,7 @@ export default function TradingGame() {
                 }}
                 textScale={DISPLAY_SIZES[settings.displaySize]}
                 theme={settings.theme}
-                canTrade={active && !loading}
+                canTrade={active && !loading && !captureJob}
                 onPrepareOrder={prepareChartOrder}
               />
             ) : (
@@ -1114,7 +1206,7 @@ export default function TradingGame() {
                 <button
                   className="primary-button large"
                   disabled={loading}
-                  onClick={() => void loadTurn("new")}
+                  onClick={() => void loadChart("new")}
                 >
                   {loading ? (
                     <span className="spinner" />
@@ -1128,7 +1220,7 @@ export default function TradingGame() {
                   <span>
                     ${money(settings.startingBalance)} starting balance
                   </span>
-                  <span>20 turns</span>
+                  <span>30 trades</span>
                   <span>100% simulated</span>
                 </div>
               </div>
@@ -1142,7 +1234,7 @@ export default function TradingGame() {
               <div className="playback-buttons">
                 <button
                   className={`play-button ${playing ? "is-playing" : ""}`}
-                  disabled={!active || loading}
+                  disabled={!active || loading || !!captureJob}
                   onClick={() => {
                     stopHold();
                     setPlaying((p) => !p);
@@ -1154,7 +1246,7 @@ export default function TradingGame() {
                 </button>
                 <button
                   className="next-button"
-                  disabled={!active || loading}
+                  disabled={!active || loading || !!captureJob}
                   onPointerDown={(e) => {
                     if (e.button === 0) beginHold();
                   }}
@@ -1181,16 +1273,16 @@ export default function TradingGame() {
 
                 <button
                   className="next-button repick"
-                  disabled={!active || !!game?.traded || loading}
+                  disabled={!refreshEnabled}
                   title={
-                    game?.traded
-                      ? "Repick is locked after your first submitted order."
-                      : "Find another chart without using a turn"
+                    !canRefreshChart(game)
+                      ? "Close positions and cancel pending orders to refresh the chart."
+                      : "Find another chart without resetting your game"
                   }
-                  onClick={() => void loadTurn("repick")}
+                  onClick={() => void loadChart("refresh")}
                 >
                   <Icon name="refresh" size={15} />
-                  Repick
+                  Refresh chart
                 </button>
                 <button
                   className="icon-button chart-help-button"
@@ -1201,9 +1293,15 @@ export default function TradingGame() {
                   <Icon name="help" />
                 </button>
               </div>
+              {captureJob && (
+                <span role="status" className="muted">
+                  Saving exit chart…
+                </span>
+              )}
               {touchLayout && (
                 <button
                   className="pane-switch"
+                  disabled={!!captureJob}
                   aria-label={
                     activityVisible ? "Show chart" : "Show orders and activity"
                   }
@@ -1230,8 +1328,8 @@ export default function TradingGame() {
                 </span>
               </div>
               <span className="muted">
-                {game?.traded
-                  ? "Repick locked for this turn"
+                {!canRefreshChart(game) && game?.status === "active"
+                  ? "Refresh locked while orders or positions are open"
                   : "Your decisions, recorded."}
               </span>
             </div>
@@ -1344,15 +1442,15 @@ export default function TradingGame() {
                   <Icon name="chart" size={27} />
                 </div>
                 <h3>
-                  {game?.status === "turn-ended"
+                  {game?.status === "chart-ended"
                     ? "A moment to reflect."
                     : game?.status === "finished"
                       ? "Practice becomes progress."
                       : "Wait for your setup."}
                 </h3>
                 <p>
-                  {game?.status === "turn-ended"
-                    ? "Your position is closed. Start the next turn when you’re ready."
+                  {game?.status === "chart-ended"
+                    ? "This chart has ended. Refresh the chart when you’re ready."
                     : game?.status === "finished"
                       ? "Review your game, then come back with a fresh perspective."
                       : "Read the context, find your entry, and define your risk."}
@@ -1370,7 +1468,7 @@ export default function TradingGame() {
                 </p>
                 <button
                   className="finish-button sidebar-action"
-                  disabled={!active || loading}
+                  disabled={!active || loading || !!captureJob}
                   onClick={startTicket}
                 >
                   <Icon name="arrow" size={15} /> Start trading
@@ -1547,7 +1645,7 @@ export default function TradingGame() {
                   {[0.25, 0.5, 0.75, 1].map((f) => (
                     <button
                       key={f}
-                      disabled={!active || loading}
+                      disabled={!active || loading || !!captureJob}
                       onClick={() => safe((g) => closePosition(g, f))}
                     >
                       {f * 100}%
@@ -1559,7 +1657,7 @@ export default function TradingGame() {
                   last={game.last}
                   sl={positionSL}
                   tp={positionTP}
-                  disabled={!active || loading}
+                  disabled={!active || loading || !!captureJob}
                   onSL={setPositionSL}
                   onTP={setPositionTP}
                   onAdd={addPositionProtection}
@@ -1577,56 +1675,6 @@ export default function TradingGame() {
               </div>
             )}
           </section>
-          <section className="panel turn-status">
-            <div className="panel-title">
-              <h2>This turn</h2>
-            </div>
-            <Detail
-              label="Realized P&L"
-              value={signed(game ? balance - game.baseline : 0)}
-              className={tone(game ? balance - game.baseline : 0)}
-            />
-            <Detail
-              label="Unrealized P&L"
-              value={signed(upnl)}
-              className={tone(upnl)}
-            />
-            <Detail
-              label="Fees paid"
-              value={`$${money(game ? game.fees - game.feeBaseline : 0)}`}
-            />
-            <Detail
-              label="Avg. TP/SL ratio"
-              value={formatRatio(
-                averageRatio([
-                  ...closed.slice(game?.tradeBaseline ?? 0),
-                  ...(game?.position ? [game.position] : []),
-                ]),
-              )}
-            />
-            {game?.status !== "finished" && (
-              <div className="turn-actions">
-                {game?.status === "turn-ended" ? (
-                  <button
-                    className="primary-button"
-                    disabled={loading}
-                    onClick={() => void loadTurn("next")}
-                  >
-                    Next turn <Icon name="arrow" size={16} />
-                  </button>
-                ) : (
-                  <button
-                    className="finish-button sidebar-action"
-                    disabled={!active || loading}
-                    onClick={finish}
-                  >
-                    <Icon name="flag" size={15} />
-                    Finish turn
-                  </button>
-                )}
-              </div>
-            )}
-          </section>
           <section className="panel game-status" aria-label="Game statistics">
             <div className="panel-title">
               <h2>This game</h2>
@@ -1639,8 +1687,8 @@ export default function TradingGame() {
                   ? "Not started"
                   : game.status === "active"
                     ? "In progress"
-                    : game.status === "turn-ended"
-                      ? "Turn complete"
+                    : game.status === "chart-ended"
+                      ? "Chart complete"
                       : "Complete"
               }
             />
@@ -1670,19 +1718,19 @@ export default function TradingGame() {
                 ]),
               )}
             />
-            <div className="turn-actions">
+            <div className="game-actions">
               {game?.status === "finished" ? (
                 <button
                   className="finish-button sidebar-action"
                   disabled={loading}
-                  onClick={() => void loadTurn("new")}
+                  onClick={() => void loadChart("new")}
                 >
                   <Icon name="refresh" size={16} /> New game
                 </button>
               ) : (
                 <button
                   className="finish-button sidebar-action restart-game"
-                  disabled={!game || loading}
+                  disabled={!game || loading || !!captureJob}
                   onClick={() => setModal("restart")}
                 >
                   <Icon name="refresh" size={16} /> Restart game
@@ -1721,7 +1769,7 @@ export default function TradingGame() {
               onClick={() => {
                 setModal(null);
                 stopHold();
-                void loadTurn("restart");
+                void loadChart("restart");
               }}
             >
               Save record & restart
@@ -1738,8 +1786,8 @@ export default function TradingGame() {
               panning. On a computer, the crosshair follows the mouse.
             </p>
             <p>
-              {game?.status === "turn-ended"
-                ? "Turn complete · no more candles revealed"
+              {game?.status === "chart-ended"
+                ? "Chart complete · no more candles revealed"
                 : game?.status === "finished"
                   ? "Game complete"
                   : session?.source === "local"
@@ -1751,12 +1799,14 @@ export default function TradingGame() {
               to advance at the selected speed.
             </p>
             <p>
-              Repick chooses another chart without using a turn. It locks after
-              your first submitted order.
+              Refresh chart chooses another historical chart and preserves your
+              game. It is available when you have no open position or pending
+              orders.
             </p>
             <p>
-              Finish turn cancels pending orders and closes your position at the
-              last displayed candle without revealing future candles.
+              At the end of history, pending orders cancel and positions close
+              at the last displayed candle. Refresh to continue until 30 trades
+              are complete.
             </p>
             <a
               href="https://www.tradingview.com/"
@@ -1935,11 +1985,22 @@ export default function TradingGame() {
           {!selected && game && game.status !== "finished" && (
             <button
               className="secondary-button full current-summary"
-              onClick={() => setSelected({ ...summarize(game), id: "current" })}
+              onClick={() =>
+                setSelected({
+                  ...summarize(game),
+                  id: "current",
+                  trades: game.trades.map((t, i) =>
+                    game.status === "active" && i >= chartTradeStart.current
+                      ? { ...t, source: undefined }
+                      : t,
+                  ),
+                })
+              }
             >
               View current game{" "}
               <span>
-                Turn {game.turn} / 20 <Icon name="arrow" size={15} />
+                {game.trades.length} / {TRADES_PER_GAME} trades{" "}
+                <Icon name="arrow" size={15} />
               </span>
             </button>
           )}
@@ -1958,7 +2019,7 @@ export default function TradingGame() {
                       })}
                     </strong>
                     <small>
-                      {s.turns.length} turns · {s.trades.length} trades
+                      {s.trades.length} trades
                       {s.liquidated
                         ? " · Liquidated"
                         : s.restarted
@@ -1976,7 +2037,7 @@ export default function TradingGame() {
             <div className="history-empty">
               <Icon name="history" size={38} />
               <h3>Your story starts with one game.</h3>
-              <p>Complete 20 turns to save your first summary.</p>
+              <p>Complete 30 trades to save your first summary.</p>
             </div>
           )}
         </Modal>
@@ -1984,7 +2045,7 @@ export default function TradingGame() {
       {modal === "rules" && (
         <Modal
           title="Train the decision. Not the hindsight."
-          subtitle="Twenty turns. A new perspective each time."
+          subtitle="Thirty trades. A new perspective each time."
           close={() => setModal(null)}
           wide
         >
@@ -2024,9 +2085,9 @@ export default function TradingGame() {
               <span>04</span>
               <h3>Reflect, then repeat</h3>
               <p>
-                Finish a turn at any time: pending orders cancel and the
-                position closes at the visible close with slippage. Complete 20
-                turns to finish the game. Liquidation ends it early.
+                Complete 30 position cycles to finish the game. Refresh the
+                chart whenever you have no open position or pending orders.
+                Liquidation ends the game early.
               </p>
             </article>
           </div>
@@ -2050,12 +2111,12 @@ export default function TradingGame() {
               trade.
             </p>
             <p>
-              Repick is permanently locked for the turn after an order is
-              successfully submitted. No fixed replay length. Reaching the
-              latest closed candle finishes the turn. Settings and completed
-              games are local; active games disappear on refresh. Direct market
-              data needs an internet connection. Installed historical archives
-              can be replayed offline.
+              Refresh chart is unlimited while flat with no pending orders.
+              Reaching the last historical candle closes positions and cancels
+              pending orders. The game continues on another chart. Settings,
+              completed games and trade screenshots are local; reloading the
+              page discards an active game. Direct market data needs an internet
+              connection. Installed historical archives can be replayed offline.
             </p>
           </div>
           <button
@@ -2129,14 +2190,11 @@ function SummaryView({
   summary: Summary;
   back: () => void;
 }) {
-  const tradeMarkets = s.turns.flatMap((turn) =>
-    Array.from({ length: turn.trades }, () => turn.symbol ?? "BTCUSDT"),
-  );
   const wins = s.trades.filter((t) => t.net > 0).length;
   const profits = s.trades.reduce((a, t) => a + Math.max(t.net, 0), 0),
     losses = s.trades.reduce((a, t) => a + Math.max(-t.net, 0), 0);
   const initial = startingBalanceOf(s);
-  const values = [initial, ...s.turns.map((t) => t.balance)];
+  const values = tradeBalances(s);
   const low = Math.min(...values),
     high = Math.max(...values);
   const span = high - low || 1;
@@ -2170,7 +2228,7 @@ function SummaryView({
       {s.id === "current" && (
         <p className="input-help">
           Realized results so far. Open-position P&L is shown on the dashboard;
-          the balance plot includes completed turns.
+          the balance plot includes completed trades.
         </p>
       )}
       <div className="summary-metrics">
@@ -2192,15 +2250,21 @@ function SummaryView({
           value={formatRatio(averageRatio(s.trades))}
         />
         <Detail label="Total fees" value={`$${money(s.fees)}`} />
-        <Detail label="Turn-end drawdown" value={`${drawdown.toFixed(2)}%`} />
-        <Detail label="Turns" value={`${s.turns.length} / 20`} />
+        <Detail
+          label="Trade-close drawdown"
+          value={`${drawdown.toFixed(2)}%`}
+        />
+        <Detail
+          label="Progress"
+          value={`${s.trades.length} / ${TRADES_PER_GAME}`}
+        />
       </div>
       <div className="equity-chart">
-        <span>BALANCE BY COMPLETED TURN</span>
+        <span>BALANCE BY COMPLETED TRADE</span>
         <svg
           viewBox="0 0 680 165"
           role="img"
-          aria-label="Account balance at each completed turn"
+          aria-label="Account balance at each completed trade"
         >
           <path
             d="M20 25h640M20 82h640M20 140h640"
@@ -2222,35 +2286,9 @@ function SummaryView({
         <div>
           <span>START · ${money(initial)}</span>
           <span>
-            TURN {s.turns.length} · ${money(values[values.length - 1])}
+            TRADE {s.trades.length} · ${money(values[values.length - 1])}
           </span>
         </div>
-      </div>
-      <div className="table-scroll summary-table">
-        <table>
-          <thead>
-            <tr>
-              <th>Turn</th>
-              <th>Market</th>
-              <th>Trades</th>
-              <th>Candles</th>
-              <th>Fees</th>
-              <th>Net P&L</th>
-            </tr>
-          </thead>
-          <tbody>
-            {s.turns.map((t) => (
-              <tr key={t.number}>
-                <td>{String(t.number).padStart(2, "0")}</td>
-                <td>{t.symbol ?? "BTCUSDT"}</td>
-                <td>{t.trades}</td>
-                <td>{t.bars}</td>
-                <td>${money(t.fees)}</td>
-                <td className={tone(t.net)}>{signed(t.net)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
       </div>
       {s.trades.length > 0 && (
         <details className="summary-trades">
@@ -2259,6 +2297,7 @@ function SummaryView({
             <table>
               <thead>
                 <tr>
+                  <th>Trade</th>
                   <th>Market</th>
                   <th>Side</th>
                   <th>Entry</th>
@@ -2266,18 +2305,23 @@ function SummaryView({
                   <th>Planned TP/SL</th>
                   <th>Net P&L</th>
                   <th>Exit reason</th>
+                  <th>Chart</th>
                 </tr>
               </thead>
               <tbody>
                 {s.trades.map((t, index) => (
                   <tr key={t.id}>
-                    <td>{tradeMarkets[index] ?? "Hidden"}</td>
+                    <td>{index + 1}</td>
+                    <td>{t.source?.symbol ?? "Hidden"}</td>
                     <td>{t.side}</td>
                     <td>{price(t.entry)}</td>
                     <td>{price(t.exit)}</td>
                     <td>{formatRatio(t.plannedRatio)}</td>
                     <td className={tone(t.net)}>{signed(t.net)}</td>
                     <td>{t.reason}</td>
+                    <td>
+                      <TradeScreenshot id={t.screenshotId} number={index + 1} />
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -2294,9 +2338,10 @@ function SummaryView({
 
 function GameProgress({ game }: { game: Game | null }) {
   return (
-    <div className="game-progress" aria-label="Current turn">
+    <div className="game-progress" aria-label="Completed trades">
       <strong>
-        {game ? String(game.turn).padStart(2, "0") : "—"} <span>/ 20</span>
+        {game ? String(game.trades.length).padStart(2, "0") : "—"}{" "}
+        <span>/ {TRADES_PER_GAME}</span>
       </strong>
     </div>
   );

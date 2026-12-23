@@ -129,7 +129,7 @@ for (const touchPoints of [0, 5]) {
       assert.equal(doc.querySelector('[role="dialog"]'), null);
       assert.equal(doc.activeElement, help, "Closing help restores focus");
       assert.equal(doc.querySelector(".chart-footer"), null);
-      assert.ok(doc.querySelector(".turn-status .finish-button"));
+      assert.ok(doc.querySelector(".game-status .restart-game"));
       act(() => root.unmount());
       assert.equal(
         listeners.size,

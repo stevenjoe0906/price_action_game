@@ -118,10 +118,10 @@ test("restart requires confirmation, retains trade history and rejects storage/d
     const [archive] = stored();
     assert.equal(archive.restarted, true);
     assert.equal(archive.trades.length, 1);
-    assert.equal(archive.trades[0].reason, "Turn finished");
+    assert.equal(archive.trades[0].reason, "Game restarted");
     assert.ok(archive.trades[0].plannedRatio! > 0);
-    assert.equal(archive.turns[0].factor, 1);
-    assert.equal(archive.turns[0].trades, 1);
+    assert.equal(archive.trades[0].source?.factor, 1);
+    assert.equal(archive.trades.length, 1);
     assert.ok(Math.abs(archive.balance - 10000 - archive.trades[0].net) < 1e-8);
     await click("Statistics1");
     assert.ok(
@@ -132,9 +132,13 @@ test("restart requires confirmation, retains trade history and rejects storage/d
         .querySelector<HTMLButtonElement>('[aria-label="Close dialog"]')!
         .click(),
     );
-    for (let turn = 1; turn <= 20; turn++) {
-      await click("Finish turn");
-      if (turn < 20) await click("Next turn");
+    for (let trade = 1; trade <= 30; trade++) {
+      await click("Start trading");
+      await click("Market");
+      await click("Open long position");
+      assert.equal(button("Refresh chart").disabled, true);
+      await click("100%");
+      if (trade < 30) assert.equal(button("Refresh chart").disabled, false);
     }
     assert.equal(stored().length, 2, "Finished game is archived once");
     await act(async () =>
@@ -142,16 +146,19 @@ test("restart requires confirmation, retains trade history and rejects storage/d
         .querySelector<HTMLButtonElement>('[aria-label="Close dialog"]')!
         .click(),
     );
-    assert.equal(doc.querySelector(".turn-status .turn-actions"), null);
+    assert.equal(doc.querySelector(".turn-status"), null);
     assert.equal(doc.querySelector(".restart-game"), null);
     assert.ok(
       doc
-        .querySelector(".game-status .turn-actions")
+        .querySelector(".game-status .game-actions")
         ?.textContent?.includes("New game"),
     );
     await click("New game");
     assert.ok(doc.querySelector(".restart-game"));
-    assert.ok(doc.querySelector(".turn-status .finish-button"));
+    assert.equal(
+      doc.querySelector(".game-progress")?.textContent?.trim(),
+      "00 / 30",
+    );
     assert.equal(
       stored().length,
       2,

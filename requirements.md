@@ -11,19 +11,15 @@ This specification incorporates the decisions agreed on October 20, 2026. The im
 - Prefer an installed static historical-data pack, downloaded from Binance's public monthly archive. Support direct free Binance REST access when no pack exists. Network failures must be visible; never invent substitute candles.
 - Historical pack setup is a download script, not a running backend. Serve the generated static website on localhost or the user's server.
 
-## Game and turns
+## Game and trades
 
-- A game starts with a configurable **10–100,000 USDT integer** balance (default 10,000), carrying across **20 turns**.
-- The game ends after turn 20 or immediately on liquidation. No manual End Game action.
-- Initially show no chart; provide Start New Game.
-- Each turn chooses a random historical start at or after **2022-01-01 00:00 UTC**, before the latest available fully closed candle.
-- Load up to **1,500 initial candles**. If fewer than **500** are available, repick.
-- Normalize every OHLC value by one fixed multiplier so the last initial close is **100**. Use the same scale throughout that turn. Hide calendar dates to support blind practice. Hide the market symbol and asset icon before the game starts and during active turns; reveal them only when the turn ends. Remove the separate introductory slogan area.
-- There is **no fixed future-candle limit**. Do not reveal future candles after a turn ends.
-- **Finish Turn** cancels every pending order, including stop entries, and closes the position at the last displayed close, with applicable slippage and fees. No future candle is used.
-- Reaching the latest closed API candle or the end of the installed historical pack automatically finishes the turn.
-- **Repick** changes the start time without ending the turn. It locks after any successful order submission, regardless of later cancellation or fill status, until the next turn.
-- Users can trade as many times as they wish during a turn. There is no performance-based automatic turn limit.
+- A game starts with a configurable **10–100,000 USDT integer** balance (default 10,000), carrying across every chart refresh.
+- The game ends after **30 fully closed position cycles** or immediately on liquidation. Partial closes and additions belong to the same trade; unfilled/canceled orders count as zero. A reversal completes the old trade; the 30th exit cancels remaining orders and prevents a new position, including the excess of a reversal.
+- Initially show no chart; provide Start New Game. Each new chart chooses a random historical start at or after **2022-01-01 00:00 UTC**, before the latest available fully closed candle. Load 500–1,500 initial candles and normalize their final close to 100. Keep dates and the symbol hidden during active replay; reveal actual values when the chart or game ends.
+- **Refresh chart** is unlimited and available only when there is no position or pending order and the game is unfinished. Refreshing preserves balance, fees, trades and accumulated journal images, resets chart drawings and fills displayed on the chart, and does not count as a trade. A failed data load leaves the current chart intact.
+- No fixed future-candle limit. Reaching the last available closed candle cancels pending orders and closes the position at the last visible price with normal execution costs. Refresh to continue unless the game has finished.
+- Capture the visible chart automatically after every full position exit (manual, stop loss, take profit, reversal, forced exit, liquidation). Pause replay while the exit candle and annotations render. Include the price and time axes, candles, indicators, drawings, text, arrows, visible fill markers, chart header and visible chart toolbar. Do not capture future candles. Exits on the same revealed candle share its chart image. Store PNG blobs in IndexedDB and link to trades; if capture/storage fails, preserve the trade and report image availability.
+- Statistics lists completed trades with chart preview and PNG download. Provide **Export journal (ZIP)** with summary.csv, trades.csv, journal.json and available chart PNGs named by trade number and ID. Include per-trade market, interval, normalization factor, opened/closed time, P&L, fees, balance after exit, and screenshot filename; identify missing images. Retain the last ten saved game summaries and support legacy records without screenshots. Active games remain unsaved on page reload.
 
 ## Chart controls
 
@@ -36,19 +32,24 @@ This specification incorporates the decisions agreed on October 20, 2026. The im
 
 ## Chart context menu
 
-- Right-click during an active turn to prepare orders at the clicked chart-price level. Above market: sell limit, buy stop-market, buy stop-limit. Below market: buy limit, sell stop-market, sell stop-limit.
+- Right-click during an active chart to prepare orders at the clicked chart-price level. Above market: sell limit, buy stop-market, buy stop-limit. Below market: buy limit, sell stop-market, sell stop-limit.
 - Selecting an item opens the ticket and sets direction, order type, entry/trigger, SL, TP, and a stop-limit limit when applicable. Do not submit an order automatically. Use the same 0.5% SL / 1% TP default distances as Start Trading, with risk-based size.
 - Stop-limit orders activate on trigger and then fill only at their limit or better. Gap triggers can remain unfilled. Size/reserve margin from the limit, expose the limit field, and show triggered status in pending orders.
 - Hide the symbol in the menu, pause replay, dismiss with Escape/outside click, and keep the menu inside chart bounds.
 
 ## Drawing toolbar
 
-- Provide a free custom toolbar on the chart: select, trendline, ray, horizontal/vertical lines, rectangle, Fibonacci retracement, trend-based Fibonacci extension, text annotations, up/down arrow markers, and a percentage/price-change ruler.
-- Support drag-to-draw or two-point placement, live previews, selecting/moving drawings, endpoint editing, and colors.
-- Hold Shift while drawing a trendline or editing its endpoints to constrain it horizontally or vertically relative to the opposite anchor. Choose the closer axis in screen pixels. Support both drag and two-click placement, preview updates on Shift press/release without pointer movement, and exact final coordinates. Axis constraints take priority over magnet attraction; whole-object moves preserve geometry.
+- Provide a free custom toolbar on the chart: select, trendline, ray, horizontal/vertical lines, rectangle, filled rectangle, Fibonacci retracement, trend-based Fibonacci extension, text annotations, up/down arrow markers, and a percentage/price-change ruler.
+- Use click/tap placement for every anchor, with live cursor preview between clicks; releasing a drag must never complete new drawings. Single-anchor tools use one click, two-anchor tools two clicks, and trend-based extension three clicks. Preserve dragging for existing drawing movement and endpoint editing.
+- Hold Shift while drawing a trendline or editing its endpoints to constrain it horizontally or vertically relative to the opposite anchor. Choose the closer axis in screen pixels. Support click-to-place anchors and endpoint dragging, preview updates on Shift press/release without pointer movement, and exact final coordinates. Axis constraints take priority over magnet attraction; whole-object moves preserve geometry.
+- Include a separate filled rectangle with a translucent amber default background, no border, and editable colors; retain the outlined rectangle.
 - Keep drawings anchored to chart coordinates through pan, zoom, resize, and candle replay. Drawings must not influence orders or expose future candles.
-- Support hide/show, delete/clear, undo/redo, cancellation, reset view, and chart expansion. Drawings reset with a new chart/turn.
+- Support hide/show, delete/clear, undo/redo, cancellation, reset view, and chart expansion. Drawings reset with a new chart.
 - This is a custom toolbar on Lightweight Charts; the proprietary TradingView Advanced Charts toolbar is not a dependency.
+
+## Execution markers
+
+- Draw each buy as a green circular B below its execution candle's low and each sell as a red circular S above its execution candle's high. Keep a visible wick gap and place the execution price beneath B / above S. Use the actual fill direction, including exits and partial exits, and the same normalized/revealed price format as the chart. Stack multiple same-side executions of one bar. Anchor markers to the main plot, keep chart gestures unobstructed, and include them in exit screenshots.
 
 ## Orders, risk, and position management
 
@@ -86,14 +87,13 @@ This specification incorporates the decisions agreed on October 20, 2026. The im
 
 ## Layout and statistics
 
-- Left column: chart above a scrollable orders/activity panel. Right column: order ticket, position management, and current-turn metrics. Both columns fill the remaining browser height; use natural header/statistics heights rather than fixed viewport offsets. Resize automatically, with independent scrolling for overflow and stacked columns on narrow screens.
-- One statistics strip contains balance, game realized/unrealized PnL, turn count/progress, win rate, closed trade count, and fees. Do not show a separate turn-progress area.
+- Left column: chart above a scrollable orders/activity panel. Right column: order ticket, position management, and game statistics. Both columns fill the remaining browser height; use natural header/statistics heights rather than fixed viewport offsets. Resize automatically, with independent scrolling for overflow and stacked columns on narrow screens.
+- One statistics strip contains balance, game realized/unrealized PnL, trade count/progress, win rate, closed trade count, and fees. Do not show a separate progress area.
 - Settings and summary/history controls in the header. Remove the page footer; show simulated-execution/slippage/no-funding information read-only inside Settings. Preserve the native TradingView chart logo and include an attribution link in Chart help.
-- Current-turn realized/unrealized PnL and fees.
-- Summary: final balance, net return, win rate, fees, profit factor, per-turn balance plot and results, and closed-trade review.
-- Fully closed position cycles count as trades; partial closes remain in the same trade. Win rate uses net results after fees. Label drawdown as measured at turn end.
+- Summary: final balance, net return, win rate, fees, profit factor, trade-close balance plot and results, and closed-trade review.
+- Fully closed position cycles count as trades; partial closes remain in the same trade. Win rate uses net results after fees. Label drawdown as measured at trade close.
 
-- On desktop, both columns must fill the remaining viewport height before and during games. Initial activity height is 400px (reduced only when the viewport is too short); the chart takes the rest. Dragging changes the split without moving either column’s bottom. Contain empty/loading/chart overlays within their pane. A draggable horizontal divider between the chart and Orders & activity lets users adjust their heights, with minimum pane heights, keyboard adjustment, Escape cancellation, and double-click/Enter reset. Keep the split across turns in the current page session and adapt it to window resizing.
+- On desktop, both columns must fill the remaining viewport height before and during games. Initial activity height is 400px (reduced only when the viewport is too short); the chart takes the rest. Dragging changes the split without moving either column’s bottom. Contain empty/loading/chart overlays within their pane. A draggable horizontal divider between the chart and Orders & activity lets users adjust their heights, with minimum pane heights, keyboard adjustment, Escape cancellation, and double-click/Enter reset. Keep the split across chart refreshes in the current page session and adapt it to window resizing.
 
 - Order ticket cancel: × on the draft entry/trigger line and ticket header hides all draft lines and resets the ticket, leaving submitted orders and positions intact. Successful submission also resets the ticket.
 - Display every pending entry and attached SL/TP on the chart, with order ID, side, type, quantity, and any stop-limit limit price. An entry-line × cancels that pending order and removes its lines. Show one weighted average entry line for the net position.
@@ -106,13 +106,13 @@ This specification incorporates the decisions agreed on October 20, 2026. The im
 - Use a linear price scale and uniform native time-tick distribution; retain axis-aligned adaptive grid lines when zooming.
 - Add an Indicators control with EMA 20 enabled by default and a show/hide checkbox. Calculate from revealed closes only, update incrementally during replay, and rebuild on chart changes. No TradingView.com indicator catalog or Pine integration is required.
 - Add independent MACD (12, 26, 9) and Wilder RSI (14) checkboxes, initially hidden. Use separate resizable panes on the shared time axis; MACD includes signal and histogram, RSI uses 30/50/70 guides and a 0–100 scale. Calculate only from revealed closes.
-- Fibonacci retracement uses two anchors, supports both swing directions, and displays 0/50/100/150/200% levels extending right within the price pane. Reuse drawing move/resize/color/hide/delete/undo/redo/cancellation controls. Reveal actual level prices only after the turn ends.
+- Fibonacci retracement uses two anchors, supports both swing directions, and displays 0/50/100/150/200% levels extending right within the price pane. Reuse drawing move/resize/color/hide/delete/undo/redo/cancellation controls. Reveal actual level prices only after the chart or game ends.
 
 ## Issue #9 interface refinements
 
 - Keep the Blind mode tooltip above the OHLC row and chart, with keyboard-focus support.
-- Put Finish turn and the subsequent Next turn/New game actions below the sidebar current-turn metrics on every device.
-- Playback toolbar order: Play, Next, Speed, Repick, question-mark Chart help button. Replace the chart-footer row with the help dialog.
+- Put Restart game and New game below the sidebar game statistics on every device.
+- Playback toolbar order: Play, Next, Speed, Refresh chart, question-mark Chart help button. Replace the chart-footer row with the help dialog.
 - Only on touch-capable devices, initially hide Orders & activity and provide a Chart/Orders & activity switch at the right of the replay toolbar. Keep that toolbar visible in either pane and preserve chart/drawing state. Keep the existing draggable split on mouse-only computers regardless of viewport width.
 
 ## Installable web app
@@ -123,7 +123,7 @@ This specification incorporates the decisions agreed on October 20, 2026. The im
 
 ## Issue #10 chart and compact controls
 
-- Match Repick to Next's outlined style and the speed dropdown to its border; make Chart help a ghost icon button.
+- Match Refresh chart to Next's outlined style and the speed dropdown to its border; make Chart help a ghost icon button.
 - Use one compact statistics row labeled Progress, Balance, PnL, uPnL, Win rate, Trades, Fees. Remove the progress bar and horizontally scroll the row on narrow screens.
 - Allow vertical and horizontal plot dragging from the first drag without manually dragging the price axis. Reset view restores automatic fitting.
 - On touch, a plot tap shows persistent price/bar crosshairs and changes dragging to crosshair inspection. A second tap hides the guides and restores ordinary panning. Keep drawing/order editing, mouse crosshairs, and multi-touch gestures separate from tap detection.
@@ -134,13 +134,13 @@ Provide Off (default), Weak, and Strong modes in the drawing toolbar. Use an ico
 
 ## Measured-move extension
 
-- Provide Trend-Based Fib Extension with exactly 0 and 1 levels. Click A (start of Leg 1), B (end of Leg 1), C (end of pullback); also support dragging A–B followed by clicking C. Preview the dashed A–B–C path and levels while choosing C.
+- Provide Trend-Based Fib Extension with exactly 0 and 1 levels. Click A (start of Leg 1), B (end of Leg 1), C (end of pullback). Preview the dashed A–B–C path and levels while choosing C.
 - Level 0 is C. Level 1 is C + (B − A), using signed price distances for bullish and bearish projections. Retracement uses first anchor = 0, second anchor = 1, and its 2 level projects an equal range beyond the second anchor: A + 2 × (B − A).
-- Snap every anchor with the drawing magnet. Support independent A/B/C edits, whole-object movement preserving all anchors, colors, visibility, deletion, undo/redo, and cancellation. Commit all three anchors as one undoable drawing only after C is confirmed. Hide real prices until the turn ends.
+- Snap every anchor with the drawing magnet. Support independent A/B/C edits, whole-object movement preserving all anchors, colors, visibility, deletion, undo/redo, and cancellation. Commit all three anchors as one undoable drawing only after C is confirmed. Hide real prices until the chart or game ends.
 
 
 ## Floating toolbar and daily annotations
 
 - Use a horizontal floating drawing toolbar with a dedicated mouse/touch drag handle. Save its position in browser storage, constrain it to the price pane, and re-clamp after chart/toolbar resizing. On narrow charts, scroll the tools horizontally with the handle accessible. Support arrow-key repositioning, Home/double-click reset, and Escape/pointer-cancel/blur rollback of a toolbar drag.
 - Text: click to anchor, enter multiline text (maximum 500 characters), and save. Edit through double-click or the selected-text toolbar action. Ctrl/Command+Enter saves and Escape cancels. Text defaults to 24px black type on a persistent opaque pink background fitted to its rendered bounds. Text is plain text, never HTML. Cancelled or empty edits must not create history entries.
-- Arrow Up and Arrow Down: one-click placement with the tip at the anchor. Use a single movable anchor and screen-sized solid glyphs, green by default for up arrows and red for down arrows; retain custom recoloring. All new annotations support magnet snapping, move, color, hide/show, delete, undo/redo, and existing chart/turn reset behavior.
+- Arrow Up and Arrow Down: one-click placement with the tip at the anchor. Use a single movable anchor and screen-sized solid glyphs, green by default for up arrows and red for down arrows; retain custom recoloring. All new annotations support magnet snapping, move, color, hide/show, delete, undo/redo, and existing chart reset behavior.

@@ -6,7 +6,7 @@ import { createRoot } from "react-dom/client";
 import TradingGame from "../components/TradingGame";
 import type { Summary } from "../lib/storage";
 
-test("saved balance changes affect new games and restarts without changing current turns or records", async () => {
+test("saved balance changes affect new games and restarts without changing current charts or records", async () => {
   const dom = new JSDOM('<div id="root"></div>', { url: "https://game.test" });
   const doc = dom.window.document;
   const old = new Map<string, PropertyDescriptor | undefined>();
@@ -111,10 +111,9 @@ test("saved balance changes affect new games and restarts without changing curre
     await change("7000");
     assert.equal(balance(), "$5,000.00");
     assert.equal(pnl(), "+0.00");
-    await click("Finish turn");
-    await click("Next turn");
+    await click("Refresh chart");
     assert.equal(balance(), "$5,000.00");
-    await click("Repick");
+    await click("Refresh chart");
     assert.equal(balance(), "$5,000.00");
     await click("Restart game");
     assert.ok(
@@ -127,20 +126,10 @@ test("saved balance changes affect new games and restarts without changing curre
     assert.equal(records()[0].net, 0);
     await change("9000");
     assert.equal(balance(), "$7,000.00");
-    for (let turn = 1; turn <= 20; turn++) {
-      await click("Finish turn");
-      if (turn < 20) await click("Next turn");
-    }
+    await click("Restart game");
+    await click("Save record & restart");
     assert.equal(records()[0].startingBalance, 7000);
     assert.equal(records()[0].net, 0);
-    assert.ok(
-      doc.querySelector(".equity-chart")?.textContent?.includes("$7,000.00"),
-    );
-    assert.ok(
-      doc.querySelector(".summary-top")?.textContent?.includes("+0.00% return"),
-    );
-    await close();
-    await click("New game");
     assert.equal(balance(), "$9,000.00");
     assert.equal(pnl(), "+0.00");
   } finally {

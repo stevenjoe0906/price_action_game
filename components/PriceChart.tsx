@@ -17,6 +17,7 @@ import {
   PriceScaleMode,
   TrackingModeExitMode,
   type TickMarkType,
+  type AutoscaleInfo,
   type Time,
   createChart,
   type IChartApi,
@@ -26,11 +27,15 @@ import {
 } from "lightweight-charts";
 import { chartPrice, chartTime, chartTimeTick } from "@/lib/chart-display";
 import ChartDrawings from "./ChartDrawings";
+import ChartExecutionMarkers, {
+  executionMarkerMetrics,
+} from "./ChartExecutionMarkers";
 import ChartCrosshair from "./ChartCrosshair";
 import { createChartNavigation } from "@/lib/chart-navigation";
 import { createOscillatorPanes } from "@/lib/chart-oscillators";
 import { calculateEMA, nextEMA } from "@/lib/indicators";
 import ChartOrderMenu from "./ChartOrderMenu";
+import { captureChartPanel } from "@/lib/chart-screenshot";
 import ChartLineControls from "./ChartLineControls";
 import type { ChartOrderType } from "@/lib/order-ticket";
 import type { Side } from "@/lib/engine";
@@ -41,6 +46,7 @@ import type { ChartLine } from "@/lib/chart-lines";
 export type { ChartLine } from "@/lib/chart-lines";
 type Props = {
   candles: Candle[];
+  onCaptureReady?: (capture: (() => Promise<Blob>) | null) => void;
   revealFactor?: number | null;
   lines: ChartLine[];
   fills: Fill[];
@@ -57,6 +63,7 @@ type Props = {
 };
 export default function PriceChart({
   candles,
+  onCaptureReady,
   revealFactor = null,
   lines,
   fills,
@@ -96,6 +103,17 @@ export default function PriceChart({
     navigation.current?.lock("drawing", locked);
     setDrawingLocked(locked);
   }, []);
+  useEffect(() => {
+    if (!onCaptureReady) return;
+    onCaptureReady(() => {
+      const native = container.current;
+      const panel = native?.closest<HTMLElement>(".chart-panel");
+      if (!api.current || !native || !panel)
+        return Promise.reject(new Error("Chart unavailable"));
+      return captureChartPanel(api.current, native, panel);
+    });
+    return () => onCaptureReady(null);
+  }, [onCaptureReady]);
   const series = useRef<ISeriesApi<"Candlestick"> | null>(null);
   const priceLines = useRef(new Map<string, IPriceLine>());
   const dataRef = useRef(candles);
@@ -358,6 +376,35 @@ export default function PriceChart({
     });
     redraw((n) => n + 1);
   }, [textScale, theme]);
+  const hasSellExecution = fills.some((fill) => fill.side === "short");
+  const hasBuyExecution = fills.some((fill) => fill.side === "long");
+  useEffect(() => {
+    // Keep execution badges clear of the pane edge in auto-fit mode. Manual
+    // price-axis scaling remains under the user's control.
+    const markerHeight = executionMarkerMetrics(textScale).height;
+    series.current?.applyOptions({
+      autoscaleInfoProvider: (base: () => AutoscaleInfo | null) => {
+        const info = base();
+        if (!info || (!hasSellExecution && !hasBuyExecution)) return info;
+        const height = api.current?.paneSize(0).height ?? 0;
+        const padding = Math.min(height * 0.12, markerHeight);
+        return {
+          ...info,
+          margins: {
+            above: Math.max(
+              info.margins?.above ?? 0,
+              hasSellExecution ? padding : 0,
+            ),
+            below: Math.max(
+              info.margins?.below ?? 0,
+              hasBuyExecution ? padding : 0,
+            ),
+          },
+        };
+      },
+    });
+    redraw((n) => n + 1);
+  }, [hasBuyExecution, hasSellExecution, textScale]);
   useEffect(() => {
     const s = series.current;
     if (!s) return;
@@ -642,31 +689,15 @@ export default function PriceChart({
                 }}
               />
             ))}
-        {fills.slice(-100).map((f, i) => {
-          const x = api.current
-            ?.timeScale()
-            .timeToCoordinate(f.time as UTCTimestamp);
-          const y = series.current?.priceToCoordinate(f.price);
-          if (
-            x == null ||
-            y == null ||
-            x < 0 ||
-            y < 0 ||
-            x > (container.current?.clientWidth ?? 0) - 80 ||
-            y > (container.current?.clientHeight ?? 0) - 25
-          )
-            return null;
-          return (
-            <span
-              key={`${f.time}-${i}`}
-              className={`fill-marker ${f.side}`}
-              style={{ left: x, top: y }}
-              title={`${f.action} · ${f.price.toFixed(4)}`}
-            >
-              {f.side === "long" ? "▲" : "▼"}
-            </span>
-          );
-        })}
+        <ChartExecutionMarkers
+          chart={api.current}
+          series={series.current}
+          candles={candles}
+          fills={fills}
+          revealFactor={revealFactor}
+          textScale={textScale}
+          theme={theme}
+        />
         {canTrade && context && (
           <ChartOrderMenu
             key={`${context.x}-${context.y}`}

@@ -93,7 +93,7 @@ test("card preview renders lazily, shares a prepared PNG, isolates keys, downloa
     assert.equal(generated, 0, "Opening summary does not render an image");
     assert.deepEqual(
       [...doc.querySelectorAll("button")].map((b) => b.textContent),
-      ["Share card", "Export CSVs"],
+      ["Export journal (ZIP)", "Share card", "Export CSVs"],
     );
     assert.equal(doc.querySelector("a"), null);
     const trigger = button("Share card");

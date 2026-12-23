@@ -349,3 +349,61 @@ test("toolbar position restores from browser preferences and clamps on a smaller
     ui.close();
   }
 });
+
+test("ray and both rectangle tools finish only on a second click; filled rectangle remains borderless and editable", async () => {
+  const ui = await setup();
+  try {
+    for (const [tool, kind] of [
+      ["Ray", "ray"],
+      ["Rectangle", "rectangle"],
+      ["Filled rectangle", "highlight-rectangle"],
+    ]) {
+      ui.click(tool);
+      ui.pointer(ui.svg, "pointerdown", 100, 100);
+      ui.pointer(ui.svg, "pointermove", 200, 150);
+      ui.pointer(ui.svg, "pointerup", 200, 150);
+      assert.ok(ui.svg.classList.contains("is-placing"));
+      assert.equal(ui.host.querySelectorAll(".drawing-handle").length, 0);
+      ui.pointer(ui.svg, "pointermove", 250, 200);
+      ui.pointer(ui.svg, "pointerdown", 250, 200);
+      ui.pointer(ui.svg, "pointerup", 250, 200);
+      assert.equal(ui.svg.classList.contains("is-placing"), false);
+      assert.equal(ui.host.querySelectorAll(".drawing-handle").length, 2);
+      assert.ok(ui.host.querySelector(`[data-kind="${kind}"]`));
+    }
+    const outline = ui.host.querySelector('[data-kind="rectangle"] rect')!;
+    assert.notEqual(outline.getAttribute("stroke"), "none");
+    const highlight = () =>
+      ui.host.querySelector('[data-kind="highlight-rectangle"]')!;
+    const rectangle = () => highlight().querySelector("rect")!;
+    assert.equal(rectangle().getAttribute("stroke"), "none");
+    assert.equal(rectangle().getAttribute("fill"), "var(--drawing-amber)");
+    assert.equal(rectangle().getAttribute("fill-opacity"), "0.18");
+    assert.equal(rectangle().getAttribute("width"), "150");
+    assert.equal(rectangle().getAttribute("height"), "100");
+    // Select and resize the highlight without turning its outline back on.
+    ui.click("green drawing color");
+    assert.equal(rectangle().getAttribute("fill"), "var(--drawing-green)");
+    ui.pointer(
+      highlight().querySelector('[data-handle="to"]')!,
+      "pointerdown",
+      250,
+      200,
+    );
+    ui.pointer(ui.svg, "pointermove", 300, 240);
+    ui.pointer(ui.svg, "pointerup", 300, 240);
+    assert.equal(rectangle().getAttribute("width"), "200");
+    assert.equal(rectangle().getAttribute("height"), "140");
+    assert.equal(rectangle().getAttribute("stroke"), "none");
+    ui.click("Undo drawing");
+    assert.equal(rectangle().getAttribute("width"), "150");
+    ui.click("Redo drawing");
+    assert.equal(rectangle().getAttribute("width"), "200");
+    ui.click("Hide drawings");
+    assert.equal(highlight(), null);
+    ui.click("Show drawings");
+    assert.equal(rectangle().getAttribute("stroke"), "none");
+  } finally {
+    ui.close();
+  }
+});

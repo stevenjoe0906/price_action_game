@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Summary } from "@/lib/storage";
+import { exportJournal } from "@/lib/journal-export";
 import { summaryCardSvg, summaryCsv, tradesCsv } from "@/lib/game-export";
 
 function download(url: string, name: string) {
@@ -42,6 +43,7 @@ async function cardFile(summary: Summary, name: string) {
   }
 }
 export default function SummaryExport({ summary }: { summary: Summary }) {
+  const [exporting, setExporting] = useState(false);
   const [preview, setPreview] = useState(false);
   const [card, setCard] = useState<{ file: File; url: string } | null>(null);
   const [files, setFiles] = useState<{ name: string; url: string }[]>([]);
@@ -120,8 +122,42 @@ export default function SummaryExport({ summary }: { summary: Summary }) {
       "CSV downloads requested. If your browser blocks a file, use the links below. Prices and quantities are normalized; real-price columns are included when source metadata is available. Final exit is the last fill; net P&L includes all partial closes and fees.",
     );
   };
+  const exportAll = async () => {
+    setExporting(true);
+    try {
+      const { bytes, missingCharts } = await exportJournal(summary);
+      const name = `${base}-journal.zip`;
+      const url = URL.createObjectURL(
+        new Blob([new Uint8Array(bytes)], { type: "application/zip" }),
+      );
+      urls.current.push(url);
+      setFiles((previous) => [
+        ...previous.filter((f) => f.name !== name),
+        { name, url },
+      ]);
+      download(url, name);
+      setMessage(
+        missingCharts.length
+          ? `Journal exported; ${missingCharts.length} trade chart(s) unavailable. See journal.json for details.`
+          : "Journal exported with trade data and exit charts.",
+      );
+    } catch {
+      setMessage(
+        "Could not export journal. Try again or export CSVs separately.",
+      );
+    } finally {
+      setExporting(false);
+    }
+  };
   return (
     <div className="summary-export">
+      <button
+        className="primary-button"
+        disabled={exporting}
+        onClick={() => void exportAll()}
+      >
+        {exporting ? "Preparing journal…" : "Export journal (ZIP)"}
+      </button>
       <button
         className="secondary-button"
         onClick={() => {

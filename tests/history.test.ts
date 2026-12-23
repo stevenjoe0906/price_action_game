@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { advance, createGame, finishTurn, submitOrder } from "../lib/engine";
+import { advance, createGame, finishChart, submitOrder } from "../lib/engine";
 import {
   INTERVALS,
   MARKET_SYMBOLS,
@@ -65,8 +65,8 @@ test(
           });
           for (const candle of future.slice(0, 50))
             game = advance(game, candle);
-          const completed = finishTurn(game);
-          assert.equal(completed.status, "turn-ended");
+          const completed = finishChart(game);
+          assert.equal(completed.status, "chart-ended");
           assert.equal(completed.position, null);
           assert.ok(Number.isFinite(completed.balance));
           assert.equal(completed.trades.length, 1);

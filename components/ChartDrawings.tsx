@@ -65,6 +65,11 @@ const tools: { id: Tool; name: string; path: string }[] = [
   { id: "vertical", name: "Vertical line", path: "M12 2v20M10 6h4" },
   { id: "rectangle", name: "Rectangle", path: "M4 5h16v14H4Z" },
   {
+    id: "highlight-rectangle",
+    name: "Filled rectangle",
+    path: "M4 5h16v14H4Z",
+  },
+  {
     id: "fib",
     name: "Fibonacci retracement",
     path: "M3 4h18M3 8h18M3 12h18M3 17h18M3 21h18M5 21 19 4",
@@ -83,7 +88,7 @@ const tools: { id: Tool; name: string; path: string }[] = [
     path: "M6 3v18m-3-3 3 3 3-3M3 6l3-3 3 3m4 0h8M13 18h8M17 6v12m-2-9h4m-4 3h4m-4 3h4",
   },
 ];
-function Glyph({ path }: { path: string }) {
+function Glyph({ path, filled = false }: { path: string; filled?: boolean }) {
   return (
     <svg
       width="20"
@@ -96,7 +101,11 @@ function Glyph({ path }: { path: string }) {
       strokeLinejoin="round"
       aria-hidden="true"
     >
-      <path d={path} />
+      <path
+        d={path}
+        fill={filled ? "currentColor" : "none"}
+        stroke={filled ? "none" : undefined}
+      />
     </svg>
   );
 }
@@ -262,6 +271,7 @@ export default function ChartDrawings({
     if (value === "arrow-up") setColor("green");
     else if (value === "arrow-down") setColor("red");
     else if (value === "text") setColor("black");
+    else if (value === "highlight-rectangle") setColor("amber");
     setHidden(false);
     if (value !== "cursor") {
       setSelected(null);
@@ -486,12 +496,9 @@ export default function ChartDrawings({
       setEdit(null);
       lastPointer.current = null;
       setSnapTarget(null);
-    } else if (draft && moved) {
-      const p = point(event) ?? draft.to;
-      if (draft.kind === "fib-extension")
-        setDraft({ ...draft, to: p, third: p });
-      else finish({ ...draft, to: p });
-    }
+    } else if (draft) updatePreview(event);
+    // Creation is click-based: releasing a pointer never commits an anchor.
+    // Keep the draft live until the next deliberate click/tap.
   };
   const beginEdit = (
     event: ReactPointerEvent<SVGElement>,
@@ -596,7 +603,9 @@ export default function ChartDrawings({
         : drawing.kind === "vertical"
           ? { x: a.x, y: size.height }
           : end;
-    const box = drawing.kind === "rectangle" || drawing.kind === "measure";
+    const highlight = drawing.kind === "highlight-rectangle";
+    const box =
+      highlight || drawing.kind === "rectangle" || drawing.kind === "measure";
     const x = Math.min(a.x, b.x),
       y = Math.min(a.y, b.y),
       width = Math.abs(b.x - a.x),
@@ -735,22 +744,24 @@ export default function ChartDrawings({
                     : "var(--red)"
                   : stroke
               }
-              fillOpacity=".08"
-              stroke={stroke}
-              strokeWidth={active ? 2 : 1.5}
+              fillOpacity={highlight ? 0.18 : 0.08}
+              stroke={highlight ? "none" : stroke}
+              strokeWidth={highlight ? 0 : active ? 2 : 1.5}
               strokeDasharray={drawing.kind === "measure" ? "5 4" : undefined}
               pointerEvents="all"
             />
-            <rect
-              x={x}
-              y={y}
-              width={Math.max(1, width)}
-              height={Math.max(1, height)}
-              fill="none"
-              stroke="transparent"
-              strokeWidth="14"
-              pointerEvents="stroke"
-            />
+            {!highlight && (
+              <rect
+                x={x}
+                y={y}
+                width={Math.max(1, width)}
+                height={Math.max(1, height)}
+                fill="none"
+                stroke="transparent"
+                strokeWidth="14"
+                pointerEvents="stroke"
+              />
+            )}
           </>
         ) : (
           <>
@@ -855,7 +866,7 @@ export default function ChartDrawings({
             title={t.name}
             onClick={() => choose(t.id)}
           >
-            <Glyph path={t.path} />
+            <Glyph path={t.path} filled={t.id === "highlight-rectangle"} />
           </button>
         ))}
         <DrawingMagnetMenu
@@ -937,35 +948,40 @@ export default function ChartDrawings({
         )}
         <div className="drawing-divider" />
         <div className="drawing-colors" aria-label="Drawing color">
-          {(["blue", "accent", "green", "red", "black"] as DrawingColor[]).map(
-            (value) => (
-              <button
-                key={value}
-                aria-label={`${value} drawing color`}
-                title={`${value} drawing color`}
-                aria-pressed={color === value}
-                style={{ background: `var(--drawing-${value})` }}
-                onClick={() => {
-                  setColor(value);
-                  if (textEditor) {
-                    setTextEditor({
-                      ...textEditor,
-                      drawing: { ...textEditor.drawing, color: value },
-                    });
-                    return;
-                  }
-                  const drawing = history.present.find(
-                    (d) => d.id === selected,
-                  );
-                  if (drawing)
-                    dispatch({
-                      type: "update",
-                      drawing: { ...drawing, color: value },
-                    });
-                }}
-              />
-            ),
-          )}
+          {(
+            [
+              "blue",
+              "accent",
+              "green",
+              "red",
+              "black",
+              "amber",
+            ] as DrawingColor[]
+          ).map((value) => (
+            <button
+              key={value}
+              aria-label={`${value} drawing color`}
+              title={`${value} drawing color`}
+              aria-pressed={color === value}
+              style={{ background: `var(--drawing-${value})` }}
+              onClick={() => {
+                setColor(value);
+                if (textEditor) {
+                  setTextEditor({
+                    ...textEditor,
+                    drawing: { ...textEditor.drawing, color: value },
+                  });
+                  return;
+                }
+                const drawing = history.present.find((d) => d.id === selected);
+                if (drawing)
+                  dispatch({
+                    type: "update",
+                    drawing: { ...drawing, color: value },
+                  });
+              }}
+            />
+          ))}
         </div>
         <div className="drawing-divider" />
         <button
@@ -1104,7 +1120,7 @@ export default function ChartDrawings({
                   : "click the end of Leg 1 (B)"
               : draft
                 ? "click the endpoint"
-                : "drag, or click two points"}{" "}
+                : "click the first point"}{" "}
           <span>
             {tool === "trend" ? "Hold Shift: horizontal / vertical · " : ""}Esc
             to cancel

@@ -1,16 +1,26 @@
 import { averageRatio } from "./trade-ratio";
-import { startingBalanceOf } from "./engine";
-import type { Summary } from "./storage";
+import { startingBalanceOf, TRADES_PER_GAME } from "./engine";
+import { upgradeSummary, type Summary } from "./storage";
 
+export function tradeBalances(s: Summary) {
+  let balance = startingBalanceOf(s);
+  return [
+    balance,
+    ...upgradeSummary(s).trades.map((t) => {
+      balance = t.balance ?? balance + t.net;
+      return balance;
+    }),
+  ];
+}
 export function summaryMetrics(s: Summary) {
   const wins = s.trades.filter((t) => t.net > 0).length;
   const profits = s.trades.reduce((sum, t) => sum + Math.max(0, t.net), 0);
   const losses = s.trades.reduce((sum, t) => sum + Math.max(0, -t.net), 0);
   let peak = startingBalanceOf(s),
     drawdown = 0;
-  for (const t of s.turns) {
-    peak = Math.max(peak, t.balance);
-    drawdown = Math.max(drawdown, ((peak - t.balance) / peak) * 100);
+  for (const balance of tradeBalances(s)) {
+    peak = Math.max(peak, balance);
+    drawdown = Math.max(drawdown, ((peak - balance) / peak) * 100);
   }
   return {
     wins,
@@ -55,14 +65,14 @@ export function summaryCsv(s: Summary) {
       "net_pnl_usdt",
       "return_percent",
       "fees_usdt",
-      "completed_turns",
+      "trade_target",
       "closed_trades",
       "wins",
       "losses",
       "breakeven",
       "win_rate_percent",
       "profit_factor",
-      "turn_end_drawdown_percent",
+      "trade_close_drawdown_percent",
       "liquidated",
       "avg_planned_tp_sl_ratio",
     ],
@@ -79,7 +89,7 @@ export function summaryCsv(s: Summary) {
       s.net,
       m.returnPercent,
       s.fees,
-      s.turns.length,
+      TRADES_PER_GAME,
       s.trades.length,
       m.wins,
       m.losses,
@@ -92,18 +102,15 @@ export function summaryCsv(s: Summary) {
     ],
   ]);
 }
+export const screenshotFilename = (index: number) =>
+  `charts/trade-${String(index + 1).padStart(2, "0")}.png`;
 export function tradesCsv(s: Summary) {
-  let offset = 0;
-  const turns = s.turns.map((turn) => {
-    const start = offset;
-    offset += turn.trades;
-    return { turn, start, end: offset };
-  });
+  s = upgradeSummary(s);
   return csv([
     [
       "game_id",
       "trade_id",
-      "turn",
+      "trade_number",
       "symbol",
       "interval",
       "side",
@@ -122,16 +129,18 @@ export function tradesCsv(s: Summary) {
       "exit_reason",
       "planned_tp_sl_ratio",
       "initial_quantity_asset",
+      "balance_after_exit_usdt",
+      "screenshot",
     ],
     ...s.trades.map((t, i) => {
-      const turn = turns.find((v) => i >= v.start && i < v.end)?.turn;
-      const f = turn?.factor;
+      const source = t.source;
+      const f = source?.factor;
       return [
         s.id,
         t.id,
-        turn?.number ?? (s.id === "current" ? s.turns.length + 1 : null),
-        turn ? (turn.symbol ?? "BTCUSDT") : null,
-        turn?.interval,
+        i + 1,
+        source?.symbol,
+        source?.interval,
         t.side,
         iso(t.opened),
         iso(t.closed),
@@ -141,13 +150,15 @@ export function tradesCsv(s: Summary) {
         f,
         f ? t.entry / f : null,
         f ? t.exit / f : null,
-        f && (turn?.symbol ?? "BTCUSDT") === "BTCUSDT" ? t.qty * f : null,
+        f && source?.symbol === "BTCUSDT" ? t.qty * f : null,
         t.gross,
         t.fees,
         t.net,
         t.reason,
         t.plannedRatio,
         f ? t.qty * f : null,
+        t.balance,
+        t.screenshotId ? screenshotFilename(i) : null,
       ];
     }),
   ]);
@@ -166,7 +177,7 @@ const number = (n: number) =>
 export function summaryCardSvg(s: Summary) {
   const m = summaryMetrics(s),
     color = s.net >= 0 ? "#72d7b0" : "#e98080";
-  const values = [startingBalanceOf(s), ...s.turns.map((t) => t.balance)];
+  const values = tradeBalances(s);
   const low = Math.min(...values),
     span = Math.max(...values) - low || 1;
   const points = values
@@ -189,8 +200,8 @@ export function summaryCardSvg(s: Summary) {
           : m.profitFactor.toFixed(2),
     ],
     ["TOTAL FEES", `$${number(s.fees)}`],
-    ["TURN-END DRAWDOWN", `${m.drawdown.toFixed(2)}%`],
-    ["TURNS", `${s.turns.length} / 20`],
+    ["TRADE-CLOSE DRAWDOWN", `${m.drawdown.toFixed(2)}%`],
+    ["PROGRESS", `${s.trades.length} / ${TRADES_PER_GAME}`],
   ];
   return `<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="780" viewBox="0 0 1080 780"><rect width="1080" height="780" rx="24" fill="#101619"/><g font-family="Arial, sans-serif" fill="#e5edef"><text x="48" y="62" font-size="22" letter-spacing="3" fill="#72d7b0">PRICE ACTION · PRACTICE JOURNAL</text><text x="48" y="106" font-size="18" fill="#97a5ab">${escape(s.date.slice(0, 10))} · ${s.id === "current" ? "Game in progress · realized results" : s.liquidated ? "Game completed · liquidated" : s.restarted ? "Game restarted · record saved" : "Game completed"}</text><text x="48" y="163" font-size="18" fill="#97a5ab">${s.id === "current" ? "CURRENT" : "FINAL"} BALANCE</text><text x="48" y="230" font-size="60" font-weight="700">$${number(s.balance)}</text>${metrics
     .map(([label, value], i) => {
@@ -200,5 +211,5 @@ export function summaryCardSvg(s: Summary) {
     })
     .join(
       "",
-    )}<text x="48" y="526" font-size="16" fill="#97a5ab">BALANCE BY COMPLETED TURN</text><path d="M48 560H1032M48 610H1032M48 660H1032" stroke="#283438" stroke-dasharray="4 6"/><polyline points="${points}" fill="none" stroke="${color}" stroke-width="4"/><text x="48" y="704" font-size="16" fill="#97a5ab">START · $${number(startingBalanceOf(s))}</text><text x="1032" y="704" text-anchor="end" font-size="16" fill="#97a5ab">TURN ${s.turns.length} · $${number(values[values.length - 1])}</text><text x="48" y="750" font-size="15" fill="#97a5ab">Trading simulation · Net results include fees · For practice</text></g></svg>`;
+    )}<text x="48" y="526" font-size="16" fill="#97a5ab">BALANCE BY COMPLETED TRADE</text><path d="M48 560H1032M48 610H1032M48 660H1032" stroke="#283438" stroke-dasharray="4 6"/><polyline points="${points}" fill="none" stroke="${color}" stroke-width="4"/><text x="48" y="704" font-size="16" fill="#97a5ab">START · $${number(startingBalanceOf(s))}</text><text x="1032" y="704" text-anchor="end" font-size="16" fill="#97a5ab">TRADE ${s.trades.length} · $${number(values[values.length - 1])}</text><text x="48" y="750" font-size="15" fill="#97a5ab">Trading simulation · Net results include fees · For practice</text></g></svg>`;
 }
