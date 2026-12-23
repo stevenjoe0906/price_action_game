@@ -911,6 +911,7 @@ export default function TradingGame() {
   const active = game?.status === "active";
   const refreshEnabled = canRefreshChart(game) && !loading && !captureJob;
   const revealSymbol = !!game && game.status !== "active";
+  const marketSymbol = session?.symbol ?? "BTCUSDT";
   const plannedEntry =
     orderType === "market"
       ? slip(game?.last ?? 100, side)
@@ -1013,10 +1014,12 @@ export default function TradingGame() {
                 >
                   {!revealSymbol ? (
                     <Icon name="shield" size={20} />
-                  ) : session?.symbol === "ETHUSDT" ? (
+                  ) : marketSymbol === "ETHUSDT" ? (
                     "Ξ"
-                  ) : (
+                  ) : marketSymbol === "BTCUSDT" ? (
                     "₿"
+                  ) : (
+                    <Icon name="chart" size={20} />
                   )}
                 </span>
                 <div>
@@ -1025,8 +1028,7 @@ export default function TradingGame() {
                       <>Hidden market</>
                     ) : (
                       <>
-                        {session?.symbol === "ETHUSDT" ? "ETH" : "BTC"}{" "}
-                        <span>/ USDT</span>
+                        {marketSymbol.replace(/USDT$/, "")} <span>/ USDT</span>
                       </>
                     )}
                   </strong>

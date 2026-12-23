@@ -8,6 +8,7 @@ RUN pnpm install --frozen-lockfile
 # Keep downloaded history cached independently from application changes.
 FROM dependencies AS market-data
 COPY scripts/download-data.mjs ./scripts/download-data.mjs
+COPY lib/markets.json ./lib/markets.json
 ARG DATA_FROM=2022-01
 ARG DATA_TO=""
 ARG DATA_REFRESH=0

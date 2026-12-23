@@ -10,6 +10,7 @@ import {
 } from "../lib/game-export";
 import { chartPrice, chartBar } from "../lib/chart-display";
 import type { Summary } from "../lib/storage";
+import { MARKET_SYMBOLS } from "../lib/market";
 const trade = {
   id: 1,
   side: "long" as const,
@@ -198,4 +199,29 @@ test("mixed-market trades export their own source symbol and asset quantities; l
   assert.equal(record(1).entry_usdt, "2000");
   assert.equal(record(1).initial_quantity_asset, "2.5");
   assert.equal(record(1).initial_quantity_btc, "");
+});
+
+test("trade CSV retains all six market symbols with asset-specific quantities", () => {
+  const s: Summary = {
+    ...summary,
+    turns: undefined,
+    trades: MARKET_SYMBOLS.map((symbol, i) => ({
+      ...trade,
+      id: i + 1,
+      source: { symbol, interval: "5m", factor: 0.25 },
+    })),
+  };
+  const [headers, ...records] = rows(tradesCsv(s));
+  for (const [i, symbol] of MARKET_SYMBOLS.entries()) {
+    const record = Object.fromEntries(
+      headers.map((h, j) => [h, records[i][j]]),
+    );
+    assert.equal(record.symbol, symbol);
+    assert.equal(record.initial_quantity_asset, "12.5");
+    assert.equal(
+      record.initial_quantity_btc,
+      symbol === "BTCUSDT" ? "12.5" : "",
+    );
+    assert.equal(record.entry_usdt, "400");
+  }
 });

@@ -1,4 +1,5 @@
 import { profitLossRatio } from "./trade-ratio";
+import type { MarketSymbol } from "./market";
 export const FEE = 0.0005;
 export const SLIPPAGE = 0.0001;
 export const MAINTENANCE = 0.005;
@@ -55,7 +56,7 @@ export type Position = {
 };
 export type TradeSource = {
   factor?: number;
-  symbol: "BTCUSDT" | "ETHUSDT";
+  symbol: MarketSymbol;
   interval?: string;
 };
 export type Trade = {
