@@ -6,6 +6,7 @@ import { createRoot } from "react-dom/client";
 import type { IChartApi, ISeriesApi } from "lightweight-charts";
 import ChartCrosshair from "../components/ChartCrosshair";
 import ChartDrawings from "../components/ChartDrawings";
+import ChartLineControls from "../components/ChartLineControls";
 import { CHART_THEMES } from "../lib/theme";
 
 test("price and bar guides survive every drawing tool, consumed events, editing, and future whitespace", () => {
@@ -60,6 +61,7 @@ test("price and bar guides survive every drawing tool, consumed events, editing,
     scale = 1,
     anchor = 10,
     timeAxisTop?: number,
+    hidePriceGuide = false,
   ) =>
     act(() =>
       root.render(
@@ -80,6 +82,29 @@ test("price and bar guides survive every drawing tool, consumed events, editing,
             theme,
             textScale: scale,
             timeAxisTop,
+            hidePriceGuide,
+          }),
+          createElement(
+            "button",
+            { className: "chart-line-target", "aria-label": "Drag ENTRY" },
+            createElement("span", { className: "chart-line-label" }, "ENTRY"),
+          ),
+          createElement(ChartLineControls, {
+            line: {
+              id: "draft-entry",
+              title: "ENTRY",
+              price: 85,
+              color: "blue",
+              draggable: true,
+              cancelLabel: "Cancel order ticket",
+            },
+            preview: null,
+            toCoordinate: () => 150,
+            paneHeight: pane.height,
+            axisWidth: 80,
+            onDragStart: () => {},
+            onCancel: () => {},
+            onAdd: () => {},
           }),
         ),
       ),
@@ -192,6 +217,56 @@ test("price and bar guides survive every drawing tool, consumed events, editing,
       guides()?.querySelector("path")?.getAttribute("d"),
       "M0 200H600 M590 0V400",
     );
+    for (const selector of [
+      ".chart-line-target",
+      ".chart-line-label",
+      ".chart-control-drag",
+    ]) {
+      const dragger = doc.querySelector(selector)!;
+      // Capture must handle controls that consume their own pointer events.
+      dragger.addEventListener("pointermove", (event) =>
+        event.stopPropagation(),
+      );
+      pointer(dragger, "pointermove", 300, 155);
+      assert.equal(doc.querySelector(".crosshair-price"), null, selector);
+      assert.equal(
+        guides()?.querySelector("path")?.getAttribute("d"),
+        "M300 0V400",
+        "Only the vertical guide remains over an order dragger",
+      );
+      assert.equal(doc.querySelector(".crosshair-bar")?.textContent, "Bar 21");
+      pointer(canvas, "pointermove", 300, 170);
+      assert.equal(
+        doc.querySelector(".crosshair-price")?.textContent,
+        "83.0000",
+      );
+      assert.equal(
+        guides()?.querySelector("path")?.getAttribute("d"),
+        "M0 170H600 M300 0V400",
+        "Both guides return after leaving the dragger",
+      );
+    }
+    pointer(doc.querySelector(".chart-line-cancel")!, "pointermove", 300, 155);
+    assert.ok(doc.querySelector(".crosshair-price"), "Cancel is not a dragger");
+    render("dark", 1, 10, undefined, true);
+    pointer(canvas, "pointermove", 300, 160);
+    assert.equal(doc.querySelector(".crosshair-price"), null);
+    assert.equal(
+      guides()?.querySelector("path")?.getAttribute("d"),
+      "M300 0V400",
+      "An active order drag suppresses the price guide even away from the handle",
+    );
+    render();
+    assert.equal(doc.querySelector(".crosshair-price")?.textContent, "84.0000");
+    pointer(doc.querySelector(".chart-control-drag")!, "pointermove", 300, 155);
+    render("dark", 1, 10, undefined, true);
+    render();
+    assert.equal(
+      doc.querySelector(".crosshair-price"),
+      null,
+      "Ending a drag keeps the guide hidden until the pointer leaves the handle",
+    );
+    pointer(overlay, "pointermove", 590, 200);
     render("light", 1.5, 20);
     assert.equal(doc.querySelector(".crosshair-bar")?.textContent, "Bar 40");
     assert.equal(
