@@ -33,7 +33,7 @@ test("below-market context actions invert direction and prepare valid tickets wi
     );
   }
   assert.equal(game.orders.length, 0);
-  assert.equal(game.traded, false);
+  assert.equal(game.trades.length, 0);
   assert.equal(game.position, null);
 });
 test("context drafts retain the precise clicked level and risk sizing uses their executable limit", () => {

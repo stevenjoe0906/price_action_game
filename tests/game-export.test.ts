@@ -64,7 +64,7 @@ test("summary CSV preserves numeric precision and includes every brief metric", 
   assert.equal(record.profit_factor, "Infinity");
   assert.equal(record.win_rate_percent, "100");
   assert.equal(record.closed_trades, "1");
-  assert.equal(record.turn_end_drawdown_percent, "0");
+  assert.equal(record.trade_close_drawdown_percent, "0");
   assert.equal(record.status, "completed");
   assert.ok(summaryCsv(summary).startsWith("\uFEFF"));
 });
@@ -80,7 +80,7 @@ test("trade CSV assigns turns and converts source prices/quantities without chan
     ...summary,
     trades: [trade, second],
     turns: [
-      ...summary.turns,
+      ...summary.turns!,
       {
         number: 2,
         trades: 1,
@@ -99,14 +99,14 @@ test("trade CSV assigns turns and converts source prices/quantities without chan
   assert.equal(record(a).entry_usdt, "50000");
   assert.equal(record(a).initial_quantity_btc, "0.1");
   assert.equal(record(a).opened_utc, "2023-11-14T22:13:20.000Z");
-  assert.equal(record(b).turn, "2");
+  assert.equal(record(b).trade_number, "2");
   assert.equal(record(b).entry_usdt, "25000");
   assert.equal(record(b).interval, "1h");
   assert.equal(record(b).net_pnl_usdt, "-10");
   assert.equal(record(b).exit_reason, second.reason);
   const old = {
     ...summary,
-    turns: summary.turns.map(({ factor, interval, ...t }) => t),
+    turns: summary.turns!.map(({ factor, interval, ...t }) => t),
   };
   const legacy = rows(tradesCsv(old));
   assert.equal(
@@ -139,7 +139,7 @@ test("share card has the summary metrics and equity curve, excludes the trade li
       "WIN RATE",
       "PROFIT FACTOR",
       "TOTAL FEES",
-      "TURN-END DRAWDOWN",
+      "TRADE-CLOSE DRAWDOWN",
     ])
       assert.ok(
         dom.window.document.documentElement.textContent!.includes(label),
@@ -152,7 +152,8 @@ test("share card has the summary metrics and equity curve, excludes the trade li
   assert.equal(
     summaryMetrics({
       ...summary,
-      turns: [{ ...summary.turns[0], balance: 9000 }],
+      turns: undefined,
+      trades: [{ ...trade, net: -1000, balance: 9000 }],
     }).drawdown,
     10,
   );
@@ -182,8 +183,8 @@ test("mixed-market trades export their own source symbol and asset quantities; l
   const s: Summary = {
     ...summary,
     turns: [
-      summary.turns[0],
-      { ...summary.turns[0], number: 2, symbol: "ETHUSDT", factor: 0.05 },
+      summary.turns![0],
+      { ...summary.turns![0], number: 2, symbol: "ETHUSDT", factor: 0.05 },
     ],
     trades: [trade, { ...trade, id: 2 }],
   };

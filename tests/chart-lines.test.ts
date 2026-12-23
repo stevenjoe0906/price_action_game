@@ -7,7 +7,7 @@ import {
   cancelOrder,
   modifyProtection,
   closePosition,
-  finishTurn,
+  finishChart,
 } from "../lib/engine";
 import { CHART_THEMES } from "../lib/theme";
 const palette = CHART_THEMES.dark;
@@ -54,7 +54,7 @@ test("every pending order has identified entry and bracket lines, including stop
   }
   const canceled = cancelOrder(g, g.orders[0].id);
   assert.equal(workingChartLines(canceled, palette).length, 4);
-  assert.deepEqual(workingChartLines(finishTurn(g), palette), []);
+  assert.deepEqual(workingChartLines(finishChart(g), palette), []);
 });
 test("a position has one average-entry line; its removable protection follows the full remaining quantity", () => {
   let g = submitOrder(createGame(100, 1), input);

@@ -7,10 +7,12 @@ import {
   createGame,
   equity,
   FEE,
-  finishTurn,
+  finishChart,
   liquidationPrice,
   modifyProtection,
-  nextTurn,
+  refreshChart,
+  canRefreshChart,
+  TRADES_PER_GAME,
   SLIPPAGE,
   submitOrder,
   type Candle,
@@ -45,7 +47,7 @@ test("market sizing uses actual slipped entry and deducts the entry fee", () => 
   assert.notEqual(p.sl, null);
   approx((p.entry - p.sl!) * p.qty, 100);
   approx(g.balance, 10000 - p.qty * p.entry * FEE);
-  assert.equal(g.traded, true);
+  assert.equal(g.trades.length, 0);
 });
 test("reject invalid SL, TP, risk, leverage and entry-side values without mutation", () => {
   const g = createGame(100, 1);
@@ -62,7 +64,7 @@ test("reject invalid SL, TP, risk, leverage and entry-side values without mutati
     assert.throws(() => submitOrder(g, { ...order, ...override }));
   assert.equal(g.balance, 10000);
   assert.equal(g.position, null);
-  assert.equal(g.traded, false);
+  assert.equal(g.trades.length, 0);
 });
 test("insufficient margin rejects atomically", () => {
   assert.throws(() => open({ sl: 99.99, leverage: 2 }), /margin/);
@@ -189,28 +191,67 @@ test("finish cancels all pending orders and closes at last displayed price witho
   let g = open({ sl: 95, tp: null });
   g = submitOrder(g, { ...order, type: "stop", entry: 110, sl: 100, tp: null });
   g = submitOrder(g, { ...order, type: "limit", entry: 90, sl: 80, tp: null });
-  const done = finishTurn(g);
+  const done = finishChart(g);
   assert.equal(done.orders.length, 0);
   assert.equal(done.position, null);
   assert.equal(done.time, 1);
   assert.equal(done.bars, 0);
-  assert.equal(done.status, "turn-ended");
+  assert.equal(done.status, "chart-ended");
   approx(done.trades[0].exit, 100 * (1 - SLIPPAGE));
-  assert.equal(done.turns.length, 1);
-  assert.deepEqual(finishTurn(done), done);
+  assert.equal(done.trades.length, 1);
+  assert.deepEqual(finishChart(done), done);
 });
-test("all 20 turns complete a game, balance carries forward, new games reset", () => {
-  let g: Game = createGame(100, 1);
-  for (let i = 1; i <= 20; i++) {
-    assert.equal(g.turn, i);
-    g = finishTurn(g);
-    if (i < 20) g = nextTurn(g, 100, 1);
+test("30 closed position cycles finish the game across unlimited chart refreshes", () => {
+  let g = createGame(100, 1);
+  for (let i = 0; i < TRADES_PER_GAME; i++) {
+    assert.equal(g.trades.length, i);
+    g = submitOrder(g, order);
+    assert.equal(canRefreshChart(g), false);
+    assert.throws(() => refreshChart(g, 100, 1));
+    g = closePosition(g, 0.5);
+    assert.equal(g.trades.length, i);
+    g = closePosition(g);
+    assert.equal(g.trades.length, i + 1);
+    if (i < TRADES_PER_GAME - 1) {
+      const previous = g;
+      g = refreshChart(g, 100, 1);
+      assert.equal(g.balance, previous.balance);
+      assert.equal(g.fees, previous.fees);
+      assert.deepEqual(g.trades, previous.trades);
+    }
   }
   assert.equal(g.status, "finished");
-  assert.equal(g.turns.length, 20);
-  assert.equal(g.balance, 10000);
-  assert.throws(() => nextTurn(g, 100, 1));
+  assert.equal(g.orders.length, 0);
+  assert.throws(() => refreshChart(g, 100, 1));
+  assert.throws(() => submitOrder(g, order));
   assert.equal(createGame(100, 1).balance, 10000);
+});
+test("30th exit cancels pending entries and reversal cannot open a 31st trade", () => {
+  let g = createGame(100, 1);
+  for (let i = 0; i < 29; i++) g = closePosition(submitOrder(g, order));
+  g = submitOrder(g, order);
+  const pending = submitOrder(g, {
+    ...order,
+    type: "limit",
+    entry: 95,
+    sl: 90,
+  });
+  const stopped = advance(pending, candle({ low: 94 }));
+  assert.equal(stopped.trades.length, 30);
+  assert.equal(stopped.position, null);
+  assert.equal(stopped.orders.length, 0);
+  assert.equal(stopped.status, "finished");
+  const reversed = submitOrder(g, {
+    ...order,
+    side: "short",
+    sl: 101,
+    tp: 98,
+    risk: 2,
+  });
+  assert.equal(reversed.status, "finished");
+  assert.equal(reversed.trades.length, 30);
+  assert.equal(reversed.position, null);
+  assert.equal(reversed.trades.at(-1)?.reason, "Opposite order");
 });
 test("liquidation ends the game early and cancels orders", () => {
   const g = open({ sl: 50, risk: 50, leverage: 10, tp: null });
@@ -225,7 +266,7 @@ test("liquidation ends the game early and cancels orders", () => {
   assert.equal(done.status, "finished");
   assert.equal(done.position, null);
   assert.equal(done.orders.length, 0);
-  assert.equal(done.turns.length, 1);
+  assert.equal(done.trades.length, 1);
   assert.ok(done.balance >= 0);
 });
 test("a stop loss before the liquidation threshold prevents liquidation", () => {
@@ -246,23 +287,26 @@ test("short SL and TP priority is symmetric", () => {
   assert.equal(g.trades[0].reason, "Stop loss");
   approx(g.trades[0].exit, 101 * (1 + SLIPPAGE));
 });
-test("pending orders reserve margin and canceled orders do not unlock repick", () => {
+test("pending orders lock chart refresh; cancellation counts zero and unlocks", () => {
   const g = submitOrder(createGame(100, 1), {
     ...order,
     type: "limit",
     entry: 99,
     sl: 98,
   });
+  assert.equal(canRefreshChart(g), false);
+  assert.throws(() => refreshChart(g, 100, 1));
   const next = cancelOrder(g, g.orders[0].id);
   assert.equal(next.orders.length, 0);
-  assert.equal(next.traded, true);
+  assert.equal(next.trades.length, 0);
+  assert.equal(canRefreshChart(next), true);
 });
-test("chronological validation and finished-turn protection", () => {
+test("chronological validation and exhausted chart protection", () => {
   assert.throws(
     () => advance(createGame(100, 1), candle({ time: 1 })),
     /chronological/,
   );
-  const ended = finishTurn(createGame(100, 1));
+  const ended = finishChart(createGame(100, 1));
   assert.deepEqual(advance(ended, candle()), ended);
   assert.throws(() => submitOrder(ended, order));
 });
@@ -344,7 +388,7 @@ test("stop-limit bracket still observes stop-loss-first on its fill candle", () 
   const filled = advance(g, candle({ low: 98, high: 104, close: 102 }));
   assert.equal(filled.trades[0].reason, "Stop loss");
 });
-test("invalid stop-limit prices are rejected and pending triggered orders cancel at turn end", () => {
+test("invalid stop-limit prices are rejected and pending triggered orders cancel at chart end", () => {
   for (const limit of [undefined, NaN, 0, 100])
     assert.throws(() =>
       submitOrder(createGame(100, 1), {
@@ -368,7 +412,7 @@ test("invalid stop-limit prices are rejected and pending triggered orders cancel
     g,
     candle({ open: 103, low: 102, high: 104, close: 103 }),
   );
-  const ended = finishTurn(gap);
+  const ended = finishChart(gap);
   assert.equal(ended.orders.length, 0);
   assert.equal(ended.fees, 0);
   assert.equal(ended.balance, 10000);

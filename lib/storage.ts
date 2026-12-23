@@ -6,7 +6,7 @@ import {
   startingBalanceOf,
   type Game,
   type Trade,
-  type Turn,
+  type TradeSource,
 } from "./engine";
 export const DISPLAY_SIZES = {
   half: 0.5,
@@ -25,6 +25,17 @@ export type Settings = {
   displaySize: DisplaySize;
   theme: Theme;
 };
+type LegacyTurn = {
+  number: number;
+  balance: number;
+  net: number;
+  fees: number;
+  bars: number;
+  trades: number;
+  factor?: number;
+  interval?: string;
+  symbol?: TradeSource["symbol"];
+};
 export type Summary = {
   startingBalance?: number;
   id: string;
@@ -34,7 +45,8 @@ export type Summary = {
   fees: number;
   liquidated: boolean;
   restarted?: boolean;
-  turns: Turn[];
+  /** Read compatibility for summaries saved before trade-based games. */
+  turns?: LegacyTurn[];
   trades: Trade[];
 };
 export const defaults: Settings = {
@@ -81,10 +93,10 @@ export function loadSummaries(): Summary[] {
               x &&
               typeof x.id === "string" &&
               Array.isArray(x.trades) &&
-              Array.isArray(x.turns) &&
               Number.isFinite(x.balance),
           )
           .slice(0, 10)
+          .map(upgradeSummary)
       : [];
   } catch {
     return [];
@@ -108,8 +120,38 @@ export function summarize(g: Game): Summary {
     net: g.balance - startingBalanceOf(g),
     fees: g.fees,
     liquidated: g.liquidated,
-    turns: g.turns,
     trades: g.trades,
+  };
+}
+/** Map old chart metadata to individual trades without discarding history. */
+export function upgradeSummary(s: Summary): Summary {
+  if (!Array.isArray(s.turns)) return s;
+  const { turns, ...rest } = s;
+  const sources = turns.flatMap((t) =>
+    Array.from({ length: t.trades }, () => t),
+  );
+  let balance = startingBalanceOf(s);
+  return {
+    ...rest,
+    trades: s.trades.map((t, i) => {
+      const record = sources[i];
+      balance += t.net;
+      return {
+        ...t,
+        balance:
+          t.balance ??
+          (s.liquidated && i === s.trades.length - 1 ? s.balance : balance),
+        source:
+          t.source ??
+          (record
+            ? {
+                symbol: record.symbol ?? "BTCUSDT",
+                factor: record.factor,
+                interval: record.interval,
+              }
+            : undefined),
+      };
+    }),
   };
 }
 export function saveSummary(s: Summary) {

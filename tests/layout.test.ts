@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { createRoot } from "react-dom/client";
 import TradingGame from "../components/TradingGame";
 
-test("turn progress belongs to sidebar statistics and chart/activity share the left workspace column", () => {
+test("trade progress belongs to sidebar statistics and chart/activity share the left workspace column", () => {
   const dom = new JSDOM(renderToStaticMarkup(createElement(TradingGame)));
   try {
     const doc = dom.window.document;
@@ -64,19 +64,19 @@ test("turn progress belongs to sidebar statistics and chart/activity share the l
     assert.equal(doc.querySelector("footer"), null);
     assert.equal(doc.querySelector(".chart-footer"), null);
     assert.ok(doc.querySelector('button[aria-label="Chart help"]'));
-    assert.ok(doc.querySelector("aside .turn-status .finish-button"));
+    assert.equal(doc.querySelector("aside .turn-status"), null);
     assert.equal(doc.querySelector(".replay-toolbar .finish-button"), null);
     const playback = doc.querySelector(".playback-buttons")!;
     assert.deepEqual(
       [...playback.children].map(
         (node) => node.getAttribute("aria-label") || node.textContent?.trim(),
       ),
-      ["Play replay", "Next→", "Replay speed", "Repick", "Chart help"],
+      ["Play replay", "Next→", "Replay speed", "Refresh chart", "Chart help"],
     );
     assert.equal(doc.querySelector(".pane-switch"), null);
     assert.equal(doc.querySelector('[role="progressbar"]'), null);
     assert.equal(doc.querySelector(".metrics-strip"), null);
-    assert.ok(doc.querySelector(".turn-status + .game-status"));
+    assert.ok(doc.querySelector(".game-status .game-progress"));
     assert.ok(doc.querySelector(".game-status .restart-game"));
     assert.equal(doc.querySelector(".brand small"), null);
     assert.ok(doc.querySelector(".repick.next-button"));

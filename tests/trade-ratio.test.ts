@@ -6,8 +6,8 @@ import {
   submitOrder,
   closePosition,
   modifyProtection,
-  finishTurn,
-  nextTurn,
+  finishChart,
+  refreshChart,
   advance,
 } from "../lib/engine";
 import { summarize } from "../lib/storage";
@@ -41,7 +41,7 @@ test("planned profit:loss uses directional prices and handles missing/invalid pr
 });
 
 for (const side of ["long", "short"] as const) {
-  test(`${side} plans persist through additions, partial closes, exit edits, turn changes and exports`, () => {
+  test(`${side} plans persist through additions, partial closes, exit edits, chart changes and exports`, () => {
     const sign = side === "long" ? 1 : -1;
     const input = {
       side,
@@ -76,10 +76,9 @@ for (const side of ["long", "short"] as const) {
       recorded,
       "Exit edits preserve the entry plan",
     );
-    game = finishTurn(game);
+    game = finishChart(game);
     assert.equal(game.trades[0].plannedRatio, recorded);
-    game = nextTurn(game, 100, 2);
-    assert.equal(averageRatio(game.trades.slice(game.tradeBaseline)), null);
+    game = refreshChart(game, 100, 2);
     assert.equal(averageRatio(game.trades), recorded);
     const summary = summarize(game);
     assert.ok(tradesCsv(summary).includes('"planned_tp_sl_ratio"'));
@@ -109,7 +108,7 @@ test("pending stop-limit retains its limit-price plan and unprotected trades rem
     close: 101.2,
   });
   assert.equal(game.position!.plannedRatio, 3);
-  const trade = finishTurn(game).trades[0];
+  const trade = finishChart(game).trades[0];
   assert.equal(trade.plannedRatio, 3);
   const withoutTP = submitOrder(createGame(100, 1), {
     side: "long",
@@ -120,5 +119,5 @@ test("pending stop-limit retains its limit-price plan and unprotected trades rem
     risk: 0.25,
     leverage: 10,
   });
-  assert.equal(finishTurn(withoutTP).trades[0].plannedRatio, null);
+  assert.equal(finishChart(withoutTP).trades[0].plannedRatio, null);
 });

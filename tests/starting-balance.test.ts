@@ -2,8 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   createGame,
-  finishTurn,
-  nextTurn,
+  finishChart,
+  refreshChart,
   submitOrder,
   closePosition,
   INITIAL_BALANCE,
@@ -21,9 +21,11 @@ test("starting balance accepts inclusive integer bounds and rejects invalid valu
   for (const value of [10, 1000, 100000]) {
     const game = createGame(100, 1, value);
     assert.equal(game.balance, value);
-    assert.equal(game.baseline, value);
     assert.equal(game.startingBalance, value);
-    assert.equal(nextTurn(finishTurn(game), 100, 2).startingBalance, value);
+    assert.equal(
+      refreshChart(finishChart(game), 100, 2).startingBalance,
+      value,
+    );
   }
   for (const invalid of [9, 100001, 10.5, NaN, Infinity, -10, 0])
     assert.throws(() => createGame(100, 1, invalid), /whole number/);
@@ -104,8 +106,21 @@ test("CSV, card, returns and drawdown use custom capital, while legacy summaries
     ...summarize(createGame(100, 1, 5000)),
     balance: 4500,
     net: -500,
-    turns: [
-      { number: 1, net: -500, fees: 0, trades: 0, bars: 1, balance: 4500 },
+    trades: [
+      {
+        id: 1,
+        side: "long",
+        entry: 100,
+        exit: 95,
+        qty: 100,
+        gross: -500,
+        fees: 0,
+        net: -500,
+        opened: 1,
+        closed: 2,
+        reason: "Stop loss",
+        balance: 4500,
+      },
     ],
   };
   assert.equal(summaryMetrics(s).returnPercent, -10);

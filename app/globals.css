@@ -2888,11 +2888,11 @@ select {
 .chart-help-content a {
   color: var(--accent);
 }
-.turn-actions {
+.game-actions {
   display: flex;
   padding: 20px 18px;
 }
-.turn-actions > button {
+.game-actions > button {
   width: 100%;
   min-height: 44px;
 }
@@ -3373,3 +3373,11 @@ select {
 .drawing-text-editor > div { display: flex; gap: 8px; }
 .drawing-text-editor button { padding: 6px 10px; }
 .drawing-text-editor small { color: var(--muted); font-size: 11px; }
+
+.trade-chart-preview { position: fixed; inset: 0; z-index: 1200; padding: 16px; background: #000a; display: grid; place-items: center; }
+.trade-chart-preview > section { background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 12px; max-width: 100%; max-height: 100%; overflow: auto; }
+.trade-chart-preview header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.trade-chart-preview header > div { display: flex; gap: 8px; }
+.trade-chart-preview img { display: block; max-width: 100%; max-height: 85dvh; object-fit: contain; }
+
+.capturing-chart .chart-workbench, .capturing-chart .chart-heading { pointer-events: none; }

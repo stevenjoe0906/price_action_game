@@ -3,6 +3,7 @@ export const FEE = 0.0005;
 export const SLIPPAGE = 0.0001;
 export const MAINTENANCE = 0.005;
 export const INITIAL_BALANCE = 10_000;
+export const TRADES_PER_GAME = 30;
 export const MIN_STARTING_BALANCE = 10;
 export const MAX_STARTING_BALANCE = 100_000;
 export const validStartingBalance = (value: unknown): value is number =>
@@ -52,7 +53,15 @@ export type Position = {
   fees: number;
   initialQty: number;
 };
+export type TradeSource = {
+  factor?: number;
+  symbol: "BTCUSDT" | "ETHUSDT";
+  interval?: string;
+};
 export type Trade = {
+  source?: TradeSource;
+  balance?: number;
+  screenshotId?: string;
   /** Entry-plan reward/risk, quantity-weighted for additions; unchanged by exit edits. */
   plannedRatio?: number | null;
   id: number;
@@ -75,18 +84,6 @@ export type Fill = {
   qty: number;
   fee: number;
 };
-export type Turn = {
-  /** Source conversion metadata; absent in older saved games. */
-  factor?: number;
-  symbol?: "BTCUSDT" | "ETHUSDT";
-  interval?: string;
-  number: number;
-  net: number;
-  fees: number;
-  trades: number;
-  bars: number;
-  balance: number;
-};
 export type Game = {
   startingBalance: number;
   balance: number;
@@ -95,16 +92,11 @@ export type Game = {
   orders: Order[];
   trades: Trade[];
   fills: Fill[];
-  turns: Turn[];
-  turn: number;
-  status: "active" | "turn-ended" | "finished";
-  traded: boolean;
+  source?: TradeSource;
+  status: "active" | "chart-ended" | "finished";
   last: number;
   time: number;
   bars: number;
-  baseline: number;
-  feeBaseline: number;
-  tradeBaseline: number;
   nextId: number;
   notice: string;
   liquidated: boolean;
@@ -138,6 +130,7 @@ export function createGame(
   last: number,
   time: number,
   startingBalance = INITIAL_BALANCE,
+  source?: TradeSource,
 ): Game {
   if (!validStartingBalance(startingBalance))
     throw new Error(
@@ -151,16 +144,11 @@ export function createGame(
     orders: [],
     trades: [],
     fills: [],
-    turns: [],
-    turn: 1,
+    source,
     status: "active",
-    traded: false,
     last,
     time,
     bars: 0,
-    baseline: startingBalance,
-    feeBaseline: 0,
-    tradeBaseline: 0,
     nextId: 1,
     notice: "",
     liquidated: false,
@@ -218,8 +206,15 @@ function close(g: Game, qty: number, price: number, reason: string) {
       closed: g.time,
       reason,
       plannedRatio: p.plannedRatio ?? null,
+      source: g.source,
+      balance: g.balance,
     });
     g.position = null;
+    if (g.trades.length >= TRADES_PER_GAME) {
+      g.orders = [];
+      g.status = "finished";
+      g.notice = "30 trades completed. Your game has ended.";
+    }
   }
 }
 function execute(g: Game, o: Order, price: number): boolean {
@@ -231,7 +226,7 @@ function execute(g: Game, o: Order, price: number): boolean {
     close(candidate, reduction, price, "Opposite order");
     qty -= reduction;
   }
-  if (qty > 1e-8) {
+  if (candidate.status === "active" && qty > 1e-8) {
     const p = candidate.position;
     const totalQty = qty + (p?.qty ?? 0);
     const entry = (qty * price + (p ? p.qty * p.entry : 0)) / totalQty;
@@ -278,7 +273,7 @@ function execute(g: Game, o: Order, price: number): boolean {
 export function submitOrder(original: Game, input: OrderInput): Game {
   const g = copy(original);
   g.notice = "";
-  if (g.status !== "active") throw new Error("Start an active turn first.");
+  if (g.status !== "active") throw new Error("Start an active chart first.");
   const entry =
     input.type === "market" ? slip(g.last, input.side) : input.entry;
   if (
@@ -369,7 +364,6 @@ export function submitOrder(original: Game, input: OrderInput): Game {
       );
     g.orders.push(o);
   }
-  g.traded = true;
   return g;
 }
 export function closePosition(original: Game, fraction = 1): Game {
@@ -400,7 +394,7 @@ function protection(g: Game, b: Candle) {
     g.balance = Math.max(0, g.balance);
     g.orders = [];
     g.liquidated = true;
-    finishMutable(g);
+    g.trades[g.trades.length - 1].balance = g.balance;
     g.status = "finished";
     g.notice = "Liquidated. Your game has ended.";
     return;
@@ -477,48 +471,59 @@ export function advance(original: Game, b: Candle): Game {
     g.orders = g.orders.filter((o) => o.id !== order.id);
     const filled = execute(g, order, price);
     // Conservative OHLC model: check protection on the entry candle too, with SL first.
-    if (filled) protection(g, { ...b, open: price });
+    if (filled && g.status === "active") protection(g, { ...b, open: price });
     if (g.status !== "active") break;
   }
   return g;
 }
-function finishMutable(g: Game) {
+/** Exhausted historical data or a deliberate game restart settles at the visible close. */
+function settleChart(original: Game, reason: string): Game {
+  const g = copy(original);
+  if (g.status !== "active") return g;
   g.orders = [];
   if (g.position)
     close(
       g,
       g.position.qty,
       slip(g.last, g.position.side === "long" ? "short" : "long"),
-      "Turn finished",
+      reason,
     );
-  g.turns.push({
-    number: g.turn,
-    net: g.balance - g.baseline,
-    fees: g.fees - g.feeBaseline,
-    trades: g.trades.length - g.tradeBaseline,
-    bars: g.bars,
-    balance: g.balance,
-  });
-  g.status = g.turn >= 20 || g.liquidated ? "finished" : "turn-ended";
-}
-export function finishTurn(original: Game): Game {
-  const g = copy(original);
-  if (g.status === "active") finishMutable(g);
   return g;
 }
-export function nextTurn(original: Game, last: number, time: number): Game {
-  if (original.status !== "turn-ended")
-    throw new Error("Finish the current turn first.");
+export function finishChart(original: Game): Game {
+  const g = settleChart(original, "End of chart");
+  if (g.status === "active") g.status = "chart-ended";
+  return g;
+}
+export function finishGame(original: Game): Game {
+  const g = settleChart(original, "Game restarted");
+  g.status = "finished";
+  return g;
+}
+export function canRefreshChart(game: Game | null): boolean {
+  return (
+    !!game &&
+    game.status !== "finished" &&
+    !game.position &&
+    !game.orders.length
+  );
+}
+export function refreshChart(
+  original: Game,
+  last: number,
+  time: number,
+  source?: TradeSource,
+): Game {
+  if (!canRefreshChart(original))
+    throw new Error(
+      "Close the position and cancel pending orders before refreshing the chart.",
+    );
   return {
     ...copy(original),
-    turn: original.turn + 1,
+    source,
     last,
     time,
     bars: 0,
-    baseline: original.balance,
-    feeBaseline: original.fees,
-    tradeBaseline: original.trades.length,
-    traded: false,
     status: "active",
     notice: "",
   };

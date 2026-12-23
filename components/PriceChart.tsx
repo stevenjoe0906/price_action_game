@@ -31,6 +31,7 @@ import { createChartNavigation } from "@/lib/chart-navigation";
 import { createOscillatorPanes } from "@/lib/chart-oscillators";
 import { calculateEMA, nextEMA } from "@/lib/indicators";
 import ChartOrderMenu from "./ChartOrderMenu";
+import { captureChartPanel } from "@/lib/chart-screenshot";
 import ChartLineControls from "./ChartLineControls";
 import type { ChartOrderType } from "@/lib/order-ticket";
 import type { Side } from "@/lib/engine";
@@ -41,6 +42,7 @@ import type { ChartLine } from "@/lib/chart-lines";
 export type { ChartLine } from "@/lib/chart-lines";
 type Props = {
   candles: Candle[];
+  onCaptureReady?: (capture: (() => Promise<Blob>) | null) => void;
   revealFactor?: number | null;
   lines: ChartLine[];
   fills: Fill[];
@@ -57,6 +59,7 @@ type Props = {
 };
 export default function PriceChart({
   candles,
+  onCaptureReady,
   revealFactor = null,
   lines,
   fills,
@@ -96,6 +99,17 @@ export default function PriceChart({
     navigation.current?.lock("drawing", locked);
     setDrawingLocked(locked);
   }, []);
+  useEffect(() => {
+    if (!onCaptureReady) return;
+    onCaptureReady(() => {
+      const native = container.current;
+      const panel = native?.closest<HTMLElement>(".chart-panel");
+      if (!api.current || !native || !panel)
+        return Promise.reject(new Error("Chart unavailable"));
+      return captureChartPanel(api.current, native, panel);
+    });
+    return () => onCaptureReady(null);
+  }, [onCaptureReady]);
   const series = useRef<ISeriesApi<"Candlestick"> | null>(null);
   const priceLines = useRef(new Map<string, IPriceLine>());
   const dataRef = useRef(candles);
