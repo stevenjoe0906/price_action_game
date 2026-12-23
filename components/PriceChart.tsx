@@ -569,6 +569,7 @@ export default function PriceChart({
               : undefined
           }
           blocked={drawingLocked || dragging !== null || context !== null}
+          hidePriceGuide={dragging !== null}
           onInspectionChange={inspectNavigation}
         />
         <div

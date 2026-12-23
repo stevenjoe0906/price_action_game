@@ -16,6 +16,7 @@ type Props = {
   textScale: number;
   timeAxisTop?: number;
   blocked?: boolean;
+  hidePriceGuide?: boolean;
   onInspectionChange?: (active: boolean) => void;
 };
 
@@ -30,9 +31,14 @@ export default function ChartCrosshair({
   textScale,
   timeAxisTop,
   blocked = false,
+  hidePriceGuide = false,
   onInspectionChange,
 }: Props) {
-  const [pointer, setPointer] = useState<{ x: number; y: number } | null>(null);
+  const [pointer, setPointer] = useState<{
+    x: number;
+    y: number;
+    overOrderDragger: boolean;
+  } | null>(null);
   const [touchPending, setTouchPending] = useState(false);
   const [inspecting, setInspecting] = useState(false);
   const inspectionCallback = useRef(onInspectionChange);
@@ -79,7 +85,13 @@ export default function ChartCrosshair({
         y = Math.max(0, Math.min(pane.height - 1, y));
       }
       return x >= 0 && x < pane.width && y >= 0 && y < pane.height
-        ? { x, y }
+        ? {
+            x,
+            y,
+            overOrderDragger:
+              event.target instanceof Element &&
+              !!event.target.closest(".chart-line-target, .chart-control-drag"),
+          }
         : null;
     };
     const excluded = (event: PointerEvent) =>
@@ -200,6 +212,7 @@ export default function ChartCrosshair({
   const x = Math.max(0, Math.min(pane.width - 1, barX));
   const palette = CHART_THEMES[theme];
   const fontSize = Math.round(14 * textScale);
+  const showPriceGuide = !hidePriceGuide && !pointer.overOrderDragger;
   return (
     <>
       {inspecting && (
@@ -213,28 +226,30 @@ export default function ChartCrosshair({
         <div className="chart-crosshair" aria-hidden="true">
           <svg width={pane.width} height={timeAxisTop ?? pane.height}>
             <path
-              d={`M0 ${pointer.y}H${pane.width} M${x} 0V${timeAxisTop ?? pane.height}`}
+              d={`${showPriceGuide ? `M0 ${pointer.y}H${pane.width} ` : ""}M${x} 0V${timeAxisTop ?? pane.height}`}
               fill="none"
               stroke={palette.crosshair}
               strokeWidth="1"
               strokeDasharray="2 3"
             />
           </svg>
-          <span
-            className="crosshair-price"
-            style={{
-              left: pane.width,
-              top: Math.max(
+          {showPriceGuide && (
+            <span
+              className="crosshair-price"
+              style={{
+                left: pane.width,
+                top: Math.max(
+                  fontSize,
+                  Math.min(pane.height - fontSize, pointer.y),
+                ),
+                background: palette.label,
+                color: palette.labelText,
                 fontSize,
-                Math.min(pane.height - fontSize, pointer.y),
-              ),
-              background: palette.label,
-              color: palette.labelText,
-              fontSize,
-            }}
-          >
-            {chartPrice(price, revealFactor)}
-          </span>
+              }}
+            >
+              {chartPrice(price, revealFactor)}
+            </span>
+          )}
           <span
             className="crosshair-bar"
             style={{
