@@ -15,8 +15,17 @@ export function createReplayTimer(step: () => void, initialSpeed: number) {
     },
     start(immediate = false) {
       if (timer !== null) return;
-      if (immediate) step();
+      // Register the interval before the immediate step. That step may close
+      // a position and synchronously stop the hold; never arm it afterwards.
       arm();
+      if (immediate) {
+        try {
+          step();
+        } catch (error) {
+          stop();
+          throw error;
+        }
+      }
     },
     setSpeed(next: number) {
       speed = next;
