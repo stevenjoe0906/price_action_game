@@ -6,7 +6,7 @@ import { captureChartPanel } from "../lib/chart-screenshot";
 
 test("exit screenshot uses the native chart and composites visible annotations, labels and toolbar without replay controls", async () => {
   const dom = new JSDOM(
-    `<section id="panel"><header>Hidden market</header><div class="chart-surface"><div id="native"></div><svg class="drawing-overlay" width="300" height="160"><path d="M10 10L50 50" stroke="blue"/><text x="12" y="40">Measured move</text></svg><span class="fill-marker">▲</span><button>Weak</button></div><div class="replay-toolbar">Next</div></section>`,
+    `<section id="panel"><header>Hidden market</header><div class="chart-surface"><div id="native"></div><svg class="drawing-overlay" width="300" height="160"><path d="M10 10L50 50" stroke="blue"/><rect x="10" y="10" width="40" height="40" fill="#e8ad70" fill-opacity="0.18" stroke="none"/><text x="12" y="40">Measured move</text></svg><svg class="execution-markers" width="300" height="160"><g class="fill-marker"><circle cx="30" cy="80" r="11" fill="green"/><text>B</text><text>99.1234</text></g><g class="fill-marker"><circle cx="130" cy="20" r="11" fill="red"/><text>S</text><text>102.5678</text></g></svg><button>Weak</button></div><div class="replay-toolbar">Next</div></section>`,
   );
   const { document } = dom.window;
   const old = new Map<string, PropertyDescriptor | undefined>();
@@ -117,12 +117,17 @@ test("exit screenshot uses the native chart and composites visible annotations, 
     assert.ok(drawn.includes("native"));
     assert.ok(drawn.includes("svg"));
     assert.ok(drawn.includes("Hidden market"));
-    assert.ok(drawn.includes("▲"));
     assert.ok(drawn.includes("Weak"));
     assert.ok(!drawn.includes("Next"));
     const markup = await pictures[0].text();
     assert.match(markup, /Measured move/);
     assert.match(markup, /M10 10L50 50/);
+    assert.match(markup, /fill-opacity="0.18" stroke="none"/);
+    const executions = await pictures[1].text();
+    assert.match(executions, />B<\/text>/);
+    assert.match(executions, />S<\/text>/);
+    assert.match(executions, /99\.1234/);
+    assert.match(executions, /102\.5678/);
   } finally {
     URL.createObjectURL = urlCreate;
     URL.revokeObjectURL = urlRevoke;

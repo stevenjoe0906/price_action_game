@@ -134,6 +134,21 @@ test("drawing toolbar places, previews, edits, hides, deletes, undoes, and measu
       "Line follows pointer before release",
     );
     pointer(svg, "pointerup", 200, 50);
+    assert.ok(
+      svg.classList.contains("is-placing"),
+      "Release does not finish a drawing",
+    );
+    assert.equal(host.querySelectorAll(".drawing-handle").length, 0);
+    assert.equal(button("Undo drawing").disabled, true);
+    assert.equal(captured, null);
+    pointer(svg, "pointermove", 210, 60);
+    assert.equal(
+      line.getAttribute("x2"),
+      "210",
+      "Preview follows an unpressed pointer",
+    );
+    pointer(svg, "pointerdown", 200, 50);
+    pointer(svg, "pointerup", 200, 50);
     assert.equal(host.querySelectorAll(".drawing-shape").length, 1);
     assert.equal(host.querySelectorAll(".drawing-handle").length, 2);
     const endpoint = (name: string) =>
@@ -266,6 +281,8 @@ test("drawing toolbar places, previews, edits, hides, deletes, undoes, and measu
     pointer(svg, "pointerdown", 300, 200);
     pointer(svg, "pointermove", 320, 200);
     pointer(svg, "pointerup", 320, 200);
+    pointer(svg, "pointerdown", 320, 200);
+    pointer(svg, "pointerup", 320, 200);
     // Both enlarged targets cover this point; the nearest endpoint must win.
     pointer(endpoint("to"), "pointerdown", 302, 200);
     pointer(svg, "pointermove", 302, 220);
@@ -283,6 +300,8 @@ test("drawing toolbar places, previews, edits, hides, deletes, undoes, and measu
     click("Fibonacci retracement");
     pointer(svg, "pointerdown", 100, 80);
     pointer(svg, "pointermove", 300, 180);
+    pointer(svg, "pointerup", 300, 180);
+    pointer(svg, "pointerdown", 300, 180);
     pointer(svg, "pointerup", 300, 180);
     assert.equal(
       host.querySelectorAll('[data-kind="fib"] [data-level]').length,
@@ -452,6 +471,12 @@ test("drawing toolbar places, previews, edits, hides, deletes, undoes, and measu
     pointer(svg, "pointerup", 200, 100);
     assert.match(
       host.querySelector('[role="status"]')!.textContent!,
+      /end of Leg 1/,
+    );
+    pointer(svg, "pointerdown", 200, 100);
+    pointer(svg, "pointerup", 200, 100);
+    assert.match(
+      host.querySelector('[role="status"]')!.textContent!,
       /pullback/,
     );
     pointer(svg, "pointermove", 300, 200);
@@ -462,13 +487,17 @@ test("drawing toolbar places, previews, edits, hides, deletes, undoes, and measu
     );
     click("Trend-Based Fib Extension");
     pointer(svg, "pointerdown", 100, 300);
+    pointer(svg, "pointerup", 100, 300);
     pointer(svg, "pointermove", 200, 100);
+    pointer(svg, "pointerdown", 200, 100);
     pointer(svg, "pointerup", 200, 100);
+    pointer(svg, "pointermove", 300, 200);
     pointer(svg, "pointerdown", 300, 200);
+    pointer(svg, "pointerup", 300, 200);
     assert.equal(
       host.querySelectorAll('[data-kind="fib-extension"]').length,
       2,
-      "Drag A–B then click C completes the extension",
+      "Three clicks complete the extension",
     );
     click("Delete selected drawing");
     assert.equal(
@@ -504,6 +533,8 @@ test("drawing toolbar places, previews, edits, hides, deletes, undoes, and measu
     pointer(svg, "pointerdown", 102, 102);
     pointer(svg, "pointermove", 202, 202);
     assert.ok(host.querySelector(".drawing-snap-target"));
+    pointer(svg, "pointerup", 202, 202);
+    pointer(svg, "pointerdown", 202, 202);
     pointer(svg, "pointerup", 202, 202);
     let snappedLine = host.querySelector(".drawing-shape.selected line")!;
     assert.equal(snappedLine.getAttribute("x1"), "100");
@@ -602,6 +633,8 @@ test("drawing toolbar places, previews, edits, hides, deletes, undoes, and measu
     assert.equal(lineCoordinate("y2"), 130);
     shift("keydown");
     pointer(svg, "pointerup", 200, 130, 1, { shiftKey: true });
+    pointer(svg, "pointerdown", 200, 130, 1, { shiftKey: true });
+    pointer(svg, "pointerup", 200, 130, 1, { shiftKey: true });
     assert.equal(lineCoordinate("x2"), 200);
     assert.equal(lineCoordinate("y2"), 100);
     shift("keyup");
@@ -635,12 +668,16 @@ test("drawing toolbar places, previews, edits, hides, deletes, undoes, and measu
     assert.equal(lineCoordinate("y2"), 100);
     shift("keyup");
     pointer(svg, "pointerup", 200, 130);
+    pointer(svg, "pointerdown", 200, 130);
+    pointer(svg, "pointerup", 200, 130);
     assert.equal(lineCoordinate("y2"), 130);
     // Strong magnet may change price, but must never break the horizontal lock.
     setMode("strong");
     click("Trendline");
     pointer(svg, "pointerdown", 100, 100);
     pointer(svg, "pointermove", 260, 145, 1, { shiftKey: true });
+    pointer(svg, "pointerup", 260, 145, 1, { shiftKey: true });
+    pointer(svg, "pointerdown", 260, 145, 1, { shiftKey: true });
     pointer(svg, "pointerup", 260, 145, 1, { shiftKey: true });
     assert.equal(lineCoordinate("y2"), 100);
     setMode("off");
@@ -653,6 +690,8 @@ test("drawing toolbar places, previews, edits, hides, deletes, undoes, and measu
     click("Trendline");
     pointer(svg, "pointerdown", 100, 100);
     pointer(svg, "pointermove", 120, 300, 1, { shiftKey: true });
+    pointer(svg, "pointerup", 120, 300, 1, { shiftKey: true });
+    pointer(svg, "pointerdown", 120, 300, 1, { shiftKey: true });
     pointer(svg, "pointerup", 120, 300, 1, { shiftKey: true });
     assert.equal(lineCoordinate("x2"), 100);
     assert.ok(Math.abs(lineCoordinate("y2") - 300) < 1e-8);

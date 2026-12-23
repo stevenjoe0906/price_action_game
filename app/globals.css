@@ -19,6 +19,7 @@
   --drawing-green: var(--green);
   --drawing-red: var(--red);
   --drawing-black: #111111;
+  --drawing-amber: #e8ad70;
   --mono: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
 }
 :root[data-theme="light"] {
@@ -540,19 +541,12 @@ h1 > span {
   outline: 2px solid currentColor;
   outline-offset: 1px;
 }
-.fill-marker {
+.execution-markers {
   position: absolute;
-  transform: translate(-50%, -50%);
+  inset: 0 auto auto 0;
+  overflow: hidden;
   pointer-events: none;
-  font-size: 1rem;
-  text-shadow: 0 1px 4px #000;
-  z-index: 2;
-}
-.fill-marker.long {
-  color: var(--accent);
-}
-.fill-marker.short {
-  color: var(--red);
+  z-index: 5;
 }
 .empty-chart {
   height: 558px;

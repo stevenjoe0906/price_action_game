@@ -39,12 +39,17 @@ This specification incorporates the decisions agreed on October 20, 2026. The im
 
 ## Drawing toolbar
 
-- Provide a free custom toolbar on the chart: select, trendline, ray, horizontal/vertical lines, rectangle, Fibonacci retracement, trend-based Fibonacci extension, text annotations, up/down arrow markers, and a percentage/price-change ruler.
-- Support drag-to-draw or two-point placement, live previews, selecting/moving drawings, endpoint editing, and colors.
-- Hold Shift while drawing a trendline or editing its endpoints to constrain it horizontally or vertically relative to the opposite anchor. Choose the closer axis in screen pixels. Support both drag and two-click placement, preview updates on Shift press/release without pointer movement, and exact final coordinates. Axis constraints take priority over magnet attraction; whole-object moves preserve geometry.
+- Provide a free custom toolbar on the chart: select, trendline, ray, horizontal/vertical lines, rectangle, filled rectangle, Fibonacci retracement, trend-based Fibonacci extension, text annotations, up/down arrow markers, and a percentage/price-change ruler.
+- Use click/tap placement for every anchor, with live cursor preview between clicks; releasing a drag must never complete new drawings. Single-anchor tools use one click, two-anchor tools two clicks, and trend-based extension three clicks. Preserve dragging for existing drawing movement and endpoint editing.
+- Hold Shift while drawing a trendline or editing its endpoints to constrain it horizontally or vertically relative to the opposite anchor. Choose the closer axis in screen pixels. Support click-to-place anchors and endpoint dragging, preview updates on Shift press/release without pointer movement, and exact final coordinates. Axis constraints take priority over magnet attraction; whole-object moves preserve geometry.
+- Include a separate filled rectangle with a translucent amber default background, no border, and editable colors; retain the outlined rectangle.
 - Keep drawings anchored to chart coordinates through pan, zoom, resize, and candle replay. Drawings must not influence orders or expose future candles.
 - Support hide/show, delete/clear, undo/redo, cancellation, reset view, and chart expansion. Drawings reset with a new chart.
 - This is a custom toolbar on Lightweight Charts; the proprietary TradingView Advanced Charts toolbar is not a dependency.
+
+## Execution markers
+
+- Draw each buy as a green circular B below its execution candle's low and each sell as a red circular S above its execution candle's high. Keep a visible wick gap and place the execution price beneath B / above S. Use the actual fill direction, including exits and partial exits, and the same normalized/revealed price format as the chart. Stack multiple same-side executions of one bar. Anchor markers to the main plot, keep chart gestures unobstructed, and include them in exit screenshots.
 
 ## Orders, risk, and position management
 
@@ -129,7 +134,7 @@ Provide Off (default), Weak, and Strong modes in the drawing toolbar. Use an ico
 
 ## Measured-move extension
 
-- Provide Trend-Based Fib Extension with exactly 0 and 1 levels. Click A (start of Leg 1), B (end of Leg 1), C (end of pullback); also support dragging A–B followed by clicking C. Preview the dashed A–B–C path and levels while choosing C.
+- Provide Trend-Based Fib Extension with exactly 0 and 1 levels. Click A (start of Leg 1), B (end of Leg 1), C (end of pullback). Preview the dashed A–B–C path and levels while choosing C.
 - Level 0 is C. Level 1 is C + (B − A), using signed price distances for bullish and bearish projections. Retracement uses first anchor = 0, second anchor = 1, and its 2 level projects an equal range beyond the second anchor: A + 2 × (B − A).
 - Snap every anchor with the drawing magnet. Support independent A/B/C edits, whole-object movement preserving all anchors, colors, visibility, deletion, undo/redo, and cancellation. Commit all three anchors as one undoable drawing only after C is confirmed. Hide real prices until the chart or game ends.
 

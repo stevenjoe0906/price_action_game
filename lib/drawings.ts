@@ -4,13 +4,15 @@ export type DrawingKind =
   | "horizontal"
   | "vertical"
   | "rectangle"
+  | "highlight-rectangle"
   | "measure"
   | "fib"
   | "fib-extension"
   | "text"
   | "arrow-up"
   | "arrow-down";
-export type DrawingColor = "blue" | "accent" | "green" | "red" | "black";
+export type DrawingColor =
+  "blue" | "accent" | "green" | "red" | "black" | "amber";
 export type DrawingPoint = { logical: number; price: number };
 export type Drawing = {
   id: string;
