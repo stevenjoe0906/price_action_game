@@ -1,0 +1,184 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { JSDOM } from "jsdom";
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
+import TradingGame from "../components/TradingGame";
+import { summarize, type Summary } from "../lib/storage";
+import { createGame } from "../lib/engine";
+
+test("Challenge settings synchronize both units, lock active rules, stop replay and separate/clear journal data", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const dom = new JSDOM('<div id="root"></div>', { url: "https://game.test" });
+  const doc = dom.window.document;
+  const old = new Map<string, PropertyDescriptor | undefined>();
+  const interval = 300_000;
+  const fakeFetch = async (input: string | URL | Request) => {
+    if (String(input) === "/data/index.json")
+      return new Response("", { status: 404 });
+    const start = new URL(String(input)).searchParams.get("startTime");
+    const first = start ? Number(start) : Date.UTC(2024, 0, 1);
+    return Response.json(
+      Array.from({ length: start ? 40 : 600 }, (_, i) => [
+        first + i * interval,
+        "100",
+        "100.2",
+        start && i === 2 ? "99" : "99.99",
+        "100",
+        "0",
+        first + (i + 1) * interval - 1,
+      ]),
+    );
+  };
+  for (const [key, value] of Object.entries({
+    window: dom.window,
+    document: doc,
+    HTMLElement: dom.window.HTMLElement,
+    Element: dom.window.Element,
+    Node: dom.window.Node,
+    localStorage: dom.window.localStorage,
+    fetch: fakeFetch,
+    IS_REACT_ACT_ENVIRONMENT: true,
+  })) {
+    old.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
+    Object.defineProperty(globalThis, key, {
+      value,
+      configurable: true,
+      writable: true,
+    });
+  }
+  localStorage.setItem(
+    "pa-summaries",
+    JSON.stringify([
+      { ...summarize(createGame(100, 1)), mode: undefined, id: "legacy" },
+    ]),
+  );
+  const root = createRoot(doc.getElementById("root")!);
+  const button = (label: string, scope: ParentNode = doc) => {
+    const b = [...scope.querySelectorAll<HTMLButtonElement>("button")].find(
+      (b) => b.textContent?.trim() === label,
+    );
+    assert.ok(b, label);
+    return b;
+  };
+  const dialog = () => doc.querySelector<HTMLElement>('[role="dialog"]')!;
+  const click = async (label: string, scope: ParentNode = doc) =>
+    act(async () => button(label, scope).click());
+  const openSettings = async () =>
+    act(async () =>
+      doc.querySelector<HTMLButtonElement>('[aria-label="Settings"]')!.click(),
+    );
+  const closeDialog = async () =>
+    act(async () =>
+      dialog()
+        .querySelector<HTMLButtonElement>('[aria-label="Close dialog"]')!
+        .click(),
+    );
+  const input = (label: string) => doc.querySelector<HTMLInputElement>(label)!;
+  const type = async (label: string, value: string) =>
+    act(async () => {
+      const field = input(label);
+      Object.getOwnPropertyDescriptor(
+        dom.window.HTMLInputElement.prototype,
+        "value",
+      )!.set!.call(field, value);
+      field.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+    });
+  const field = (label: string, unit: string) =>
+    `input[aria-label="${label} (${unit})"]`;
+  const records = () =>
+    JSON.parse(localStorage.getItem("pa-summaries") ?? "[]") as Summary[];
+  const row = (label: string) =>
+    [...doc.querySelectorAll(".game-status .detail")].find(
+      (r) => r.firstElementChild?.textContent === label,
+    )?.lastElementChild?.textContent;
+  const bars = () =>
+    Number.parseInt(doc.querySelector(".bar-count")!.textContent!);
+  const tick = async () => act(async () => t.mock.timers.tick(1000));
+  try {
+    await act(async () => root.render(createElement(TradingGame)));
+    await click("Challenge", doc.querySelector(".empty-chart")!);
+    assert.equal(row("Balance"), "$5,000.00");
+    await openSettings();
+    assert.equal(input("#starting-balance").value, "5000");
+    assert.equal(input(field("Max drawdown", "%")).value, "3");
+    assert.equal(input(field("Max drawdown", "USDT")).value, "150");
+    assert.equal(input(field("Target profit", "%")).value, "10");
+    assert.equal(input(field("Target profit", "USDT")).value, "500");
+    await type(field("Max drawdown", "USDT"), "25");
+    assert.equal(input(field("Max drawdown", "%")).value, "0.5");
+    await type(field("Target profit", "%"), "6");
+    assert.equal(input(field("Target profit", "USDT")).value, "300");
+    await type(field("Target profit", "USDT"), "250");
+    assert.equal(input(field("Target profit", "%")).value, "5");
+    await type("#starting-balance", "10000");
+    assert.equal(input(field("Max drawdown", "USDT")).value, "50");
+    assert.equal(input(field("Target profit", "USDT")).value, "500");
+    await type("#starting-balance", "5000");
+    await type(field("Max drawdown", "%"), "101");
+    assert.equal(button("Save settings", dialog()).disabled, true);
+    await type(field("Max drawdown", "%"), "0.5");
+    await click("Save settings", dialog());
+    await click("Start a new game");
+    assert.equal(row("Drawdown floor"), "$4,975.00");
+    assert.equal(row("Target balance"), "$5,250.00");
+    // Active game must retain captured thresholds even after Settings are updated.
+    await openSettings();
+    await type(field("Max drawdown", "%"), "3");
+    await click("Save settings", dialog());
+    assert.equal(row("Drawdown floor"), "$4,975.00");
+    await click("Start trading");
+    await click("Market");
+    await click("Open long position");
+    assert.ok(doc.querySelector(".position-pnl"));
+    await click("Play");
+    await tick();
+    await tick();
+    await tick();
+    assert.equal(bars(), 3);
+    assert.equal(row("Status"), "Failed");
+    assert.equal(records().length, 2);
+    assert.equal(records()[0].outcome, "failed");
+    assert.equal(records()[0].mode, "challenge");
+    assert.equal(records()[0].challenge!.maxDrawdownPercent, 0.5);
+    assert.ok(records()[0].trades[0].screenshotId);
+    assert.equal(
+      doc.querySelector<HTMLButtonElement>(".next-button")!.disabled,
+      true,
+    );
+    await tick();
+    assert.equal(bars(), 3);
+    assert.equal(records().length, 2);
+    assert.match(dialog().textContent!, /Challenge Mode/);
+    await click("All completed games", dialog());
+    assert.equal(dialog().querySelectorAll(".history-list > button").length, 1);
+    await click("Classic", dialog());
+    assert.equal(dialog().querySelectorAll(".history-list > button").length, 1);
+    await click("Clear Statistics", dialog());
+    assert.match(dialog().textContent!, /permanently deleted/);
+    await click("Cancel", dialog());
+    assert.equal(records().length, 2);
+    await closeDialog();
+    await click("New game");
+    assert.equal(row("Drawdown floor"), "$4,850.00");
+    await act(async () =>
+      doc.querySelector<HTMLButtonElement>(".history-button")!.click(),
+    );
+    await click("Clear Statistics", dialog());
+    await click("Clear All", dialog());
+    assert.equal(records().length, 0);
+    assert.equal(row("Status"), "In progress");
+    assert.equal(row("Balance"), "$5,000.00");
+    assert.equal(
+      JSON.parse(localStorage.getItem("pa-settings")!).mode,
+      "challenge",
+    );
+  } finally {
+    act(() => root.unmount());
+    dom.window.close();
+    for (const [key, descriptor] of old) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+      else Reflect.deleteProperty(globalThis, key);
+    }
+  }
+});

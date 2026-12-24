@@ -1,3 +1,11 @@
+import {
+  drawdownFloor,
+  profitTarget,
+  validChallenge,
+  type ChallengeConfig,
+  type ChallengeOutcome,
+  type GameMode,
+} from "./challenge";
 import { profitLossRatio } from "./trade-ratio";
 import type { MarketSymbol } from "./market";
 export const FEE = 0.0005;
@@ -86,6 +94,11 @@ export type Fill = {
   fee: number;
 };
 export type Game = {
+  mode?: GameMode;
+  challenge?: ChallengeConfig;
+  outcome?: ChallengeOutcome;
+  peakEquity?: number;
+  maxEquityDrawdown?: number;
   startingBalance: number;
   balance: number;
   fees: number;
@@ -132,12 +145,29 @@ export function createGame(
   time: number,
   startingBalance = INITIAL_BALANCE,
   source?: TradeSource,
+  challenge?: ChallengeConfig,
 ): Game {
   if (!validStartingBalance(startingBalance))
     throw new Error(
       "Starting balance must be a whole number from 10 to 100,000 USDT.",
     );
+  if (
+    challenge &&
+    (!validChallenge(challenge) ||
+      challenge.startingBalance !== startingBalance)
+  )
+    throw new Error(
+      "Enter valid challenge balance, drawdown and profit target.",
+    );
   return {
+    mode: challenge ? "challenge" : "classic",
+    ...(challenge
+      ? {
+          challenge: { ...challenge },
+          peakEquity: startingBalance,
+          maxEquityDrawdown: 0,
+        }
+      : {}),
     startingBalance,
     balance: startingBalance,
     fees: 0,
@@ -211,14 +241,56 @@ function close(g: Game, qty: number, price: number, reason: string) {
       balance: g.balance,
     });
     g.position = null;
-    if (g.trades.length >= TRADES_PER_GAME) {
+    if (!g.challenge && g.trades.length >= TRADES_PER_GAME) {
       g.orders = [];
       g.status = "finished";
       g.notice = "30 trades completed. Your game has ended.";
     }
   }
 }
-function execute(g: Game, o: Order, price: number): boolean {
+/** Track sampled equity using the same conservative adverse-first OHLC model as protection. */
+function sampleEquity(g: Game, price: number) {
+  if (!g.challenge) return;
+  const value = equity(g, price);
+  const peak = Math.max(g.peakEquity ?? g.startingBalance, value);
+  g.peakEquity = peak;
+  g.maxEquityDrawdown = Math.max(
+    g.maxEquityDrawdown ?? 0,
+    ((peak - value) / peak) * 100,
+  );
+}
+function endChallenge(g: Game, outcome: "passed" | "failed", price: number) {
+  g.orders = [];
+  if (g.position)
+    close(
+      g,
+      g.position.qty,
+      slip(price, g.position.side === "long" ? "short" : "long"),
+      outcome === "failed" ? "Challenge drawdown" : "Challenge target",
+    );
+  sampleEquity(g, price);
+  g.outcome = outcome;
+  g.status = "finished";
+  g.notice =
+    outcome === "passed"
+      ? "Challenge passed! Profit target reached."
+      : "Challenge failed. Maximum drawdown reached.";
+}
+/** Balance reflects realized P&L including every paid fee, even on partial closes. */
+function checkChallenge(g: Game, price: number) {
+  if (!g.challenge || g.status !== "active") return;
+  sampleEquity(g, price);
+  const floor = drawdownFloor(g.challenge);
+  const target = profitTarget(g.challenge);
+  const epsilon = Math.min(
+    g.startingBalance * 1e-12,
+    (g.startingBalance - floor) / 2,
+    (target - g.startingBalance) / 2,
+  );
+  if (equity(g, price) <= floor + epsilon) endChallenge(g, "failed", price);
+  else if (g.balance >= target - epsilon) endChallenge(g, "passed", price);
+}
+function execute(g: Game, o: Order, price: number, mark = price): boolean {
   // Apply fills to a candidate first: a rejected reversal must leave the old position untouched.
   const candidate = copy(g);
   let qty = o.qty;
@@ -226,6 +298,7 @@ function execute(g: Game, o: Order, price: number): boolean {
     const reduction = Math.min(qty, candidate.position.qty);
     close(candidate, reduction, price, "Opposite order");
     qty -= reduction;
+    checkChallenge(candidate, mark);
   }
   if (candidate.status === "active" && qty > 1e-8) {
     const p = candidate.position;
@@ -268,6 +341,7 @@ function execute(g: Game, o: Order, price: number): boolean {
           : null,
     };
   }
+  checkChallenge(candidate, mark);
   Object.assign(g, candidate);
   return true;
 }
@@ -337,7 +411,7 @@ export function submitOrder(original: Game, input: OrderInput): Game {
     plannedRatio: profitLossRatio(input.side, sizingEntry, input.sl, input.tp),
   };
   if (input.type === "market") {
-    if (!execute(g, o, entry)) throw new Error(g.notice);
+    if (!execute(g, o, entry, g.last)) throw new Error(g.notice);
   } else {
     // Reserve gross notional for pending orders; actual fills are checked again.
     const reserved = g.orders.reduce(
@@ -378,6 +452,7 @@ export function closePosition(original: Game, fraction = 1): Game {
     slip(g.last, g.position.side === "long" ? "short" : "long"),
     fraction === 1 ? "Manual close" : "Partial close",
   );
+  checkChallenge(g, g.last);
   return g;
 }
 function protection(g: Game, b: Candle) {
@@ -389,12 +464,39 @@ function protection(g: Game, b: Candle) {
   const liqHit = long ? b.low <= liq : b.high >= liq;
   const liqBeforeSL = p.sl === null || (long ? liq >= p.sl : liq <= p.sl);
   const gapLiquidated = long ? b.open <= liq : b.open >= liq;
+  if (g.challenge) {
+    // At a gap, evaluate the actual open. Liquidation has priority if already crossed.
+    sampleEquity(g, b.open);
+    if (!gapLiquidated) {
+      checkChallenge(g, b.open);
+      if (g.status !== "active") return;
+      const floorPrice =
+        p.entry +
+        (drawdownFloor(g.challenge) - g.balance) / (p.qty * direction(p.side));
+      const floorHit = long ? b.low <= floorPrice : b.high >= floorPrice;
+      const beforeSL =
+        !slHit || (long ? floorPrice >= p.sl! : floorPrice <= p.sl!);
+      const beforeLiq =
+        !liqHit || (long ? floorPrice >= liq : floorPrice <= liq);
+      // The first adverse threshold wins; never use a wick after an earlier stop has closed the trade.
+      if (floorHit && beforeSL && beforeLiq) {
+        sampleEquity(g, floorPrice);
+        endChallenge(g, "failed", floorPrice);
+        return;
+      }
+    }
+  }
   if (liqHit && (gapLiquidated || !slHit || liqBeforeSL)) {
     const price = long ? Math.min(b.open, liq) : Math.max(b.open, liq);
+    sampleEquity(g, price);
     close(g, p.qty, slip(price, long ? "short" : "long"), "Liquidation");
     g.balance = Math.max(0, g.balance);
     g.orders = [];
     g.liquidated = true;
+    if (g.challenge) {
+      g.outcome = "failed";
+      sampleEquity(g, price);
+    }
     g.trades[g.trades.length - 1].balance = g.balance;
     g.status = "finished";
     g.notice = "Liquidated. Your game has ended.";
@@ -402,17 +504,21 @@ function protection(g: Game, b: Candle) {
   }
   if (slHit && p.sl !== null) {
     const price = long ? Math.min(b.open, p.sl) : Math.max(b.open, p.sl);
+    sampleEquity(g, price);
     close(g, p.qty, slip(price, long ? "short" : "long"), "Stop loss");
+    checkChallenge(g, price);
     return;
   }
+  sampleEquity(g, long ? b.low : b.high);
   if (p.tp !== null && (long ? b.high >= p.tp : b.low <= p.tp)) {
-    close(
-      g,
-      p.qty,
-      long ? Math.max(b.open, p.tp) : Math.min(b.open, p.tp),
-      "Take profit",
-    );
+    const price = long ? Math.max(b.open, p.tp) : Math.min(b.open, p.tp);
+    sampleEquity(g, price);
+    close(g, p.qty, price, "Take profit");
+    checkChallenge(g, price);
+    return;
   }
+  sampleEquity(g, long ? b.high : b.low);
+  checkChallenge(g, b.close);
 }
 export function advance(original: Game, b: Candle): Game {
   const g = copy(original);
@@ -470,11 +576,16 @@ export function advance(original: Game, b: Candle): Game {
             );
     }
     g.orders = g.orders.filter((o) => o.id !== order.id);
-    const filled = execute(g, order, price);
+    const mark =
+      g.challenge && order.type === "stop"
+        ? price / (1 + direction(order.side) * SLIPPAGE)
+        : price;
+    const filled = execute(g, order, price, mark);
     // Conservative OHLC model: check protection on the entry candle too, with SL first.
-    if (filled && g.status === "active") protection(g, { ...b, open: price });
+    if (filled && g.status === "active") protection(g, { ...b, open: mark });
     if (g.status !== "active") break;
   }
+  checkChallenge(g, b.close);
   return g;
 }
 /** Exhausted historical data or a deliberate game restart settles at the visible close. */
@@ -489,6 +600,7 @@ function settleChart(original: Game, reason: string): Game {
       slip(g.last, g.position.side === "long" ? "short" : "long"),
       reason,
     );
+  checkChallenge(g, g.last);
   return g;
 }
 export function finishChart(original: Game): Game {
@@ -498,6 +610,7 @@ export function finishChart(original: Game): Game {
 }
 export function finishGame(original: Game): Game {
   const g = settleChart(original, "Game restarted");
+  if (g.challenge && !g.outcome) g.outcome = "abandoned";
   g.status = "finished";
   return g;
 }

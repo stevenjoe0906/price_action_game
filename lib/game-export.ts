@@ -1,3 +1,4 @@
+import { modeOf, percentToMoney } from "./challenge";
 import { averageRatio } from "./trade-ratio";
 import { startingBalanceOf, TRADES_PER_GAME } from "./engine";
 import { upgradeSummary, type Summary } from "./storage";
@@ -75,21 +76,26 @@ export function summaryCsv(s: Summary) {
       "trade_close_drawdown_percent",
       "liquidated",
       "avg_planned_tp_sl_ratio",
+      "game_mode",
+      "challenge_outcome",
+      "max_drawdown_limit_percent",
+      "max_drawdown_limit_usdt",
+      "target_profit_percent",
+      "target_profit_usdt",
+      "max_equity_drawdown_percent",
     ],
     [
       s.id,
       s.date,
       s.id === "current"
         ? "in_progress"
-        : s.restarted
-          ? "restarted"
-          : "completed",
+        : (s.outcome ?? (s.restarted ? "restarted" : "completed")),
       startingBalanceOf(s),
       s.balance,
       s.net,
       m.returnPercent,
       s.fees,
-      TRADES_PER_GAME,
+      modeOf(s) === "classic" ? TRADES_PER_GAME : null,
       s.trades.length,
       m.wins,
       m.losses,
@@ -99,6 +105,17 @@ export function summaryCsv(s: Summary) {
       m.drawdown,
       String(s.liquidated),
       averageRatio(s.trades),
+      modeOf(s),
+      s.outcome,
+      s.challenge?.maxDrawdownPercent,
+      s.challenge
+        ? percentToMoney(startingBalanceOf(s), s.challenge.maxDrawdownPercent)
+        : null,
+      s.challenge?.targetProfitPercent,
+      s.challenge
+        ? percentToMoney(startingBalanceOf(s), s.challenge.targetProfitPercent)
+        : null,
+      s.maxEquityDrawdown,
     ],
   ]);
 }
@@ -131,6 +148,7 @@ export function tradesCsv(s: Summary) {
       "initial_quantity_asset",
       "balance_after_exit_usdt",
       "screenshot",
+      "game_mode",
     ],
     ...s.trades.map((t, i) => {
       const source = t.source;
@@ -159,6 +177,7 @@ export function tradesCsv(s: Summary) {
         f ? t.qty * f : null,
         t.balance,
         t.screenshotId ? screenshotFilename(i) : null,
+        modeOf(s),
       ];
     }),
   ]);
@@ -201,9 +220,14 @@ export function summaryCardSvg(s: Summary) {
     ],
     ["TOTAL FEES", `$${number(s.fees)}`],
     ["TRADE-CLOSE DRAWDOWN", `${m.drawdown.toFixed(2)}%`],
-    ["PROGRESS", `${s.trades.length} / ${TRADES_PER_GAME}`],
+    [
+      "PROGRESS",
+      s.challenge
+        ? `${((m.returnPercent / s.challenge.targetProfitPercent) * 100).toFixed(1)}% of target`
+        : `${s.trades.length} / ${TRADES_PER_GAME}`,
+    ],
   ];
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="780" viewBox="0 0 1080 780"><rect width="1080" height="780" rx="24" fill="#101619"/><g font-family="Arial, sans-serif" fill="#e5edef"><text x="48" y="62" font-size="22" letter-spacing="3" fill="#72d7b0">PRICE ACTION · PRACTICE JOURNAL</text><text x="48" y="106" font-size="18" fill="#97a5ab">${escape(s.date.slice(0, 10))} · ${s.id === "current" ? "Game in progress · realized results" : s.liquidated ? "Game completed · liquidated" : s.restarted ? "Game restarted · record saved" : "Game completed"}</text><text x="48" y="163" font-size="18" fill="#97a5ab">${s.id === "current" ? "CURRENT" : "FINAL"} BALANCE</text><text x="48" y="230" font-size="60" font-weight="700">$${number(s.balance)}</text>${metrics
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="780" viewBox="0 0 1080 780"><rect width="1080" height="780" rx="24" fill="#101619"/><g font-family="Arial, sans-serif" fill="#e5edef"><text x="48" y="62" font-size="22" letter-spacing="3" fill="#72d7b0">PRICE ACTION · PRACTICE JOURNAL</text><text x="48" y="106" font-size="18" fill="#97a5ab">${escape(s.date.slice(0, 10))} · ${modeOf(s) === "challenge" ? "Challenge" : "Classic"} · ${s.outcome ? escape(s.outcome.toUpperCase()) : s.id === "current" ? "Game in progress · realized results" : s.liquidated ? "Game completed · liquidated" : s.restarted ? "Game restarted · record saved" : "Game completed"}</text><text x="48" y="163" font-size="18" fill="#97a5ab">${s.id === "current" ? "CURRENT" : "FINAL"} BALANCE</text><text x="48" y="230" font-size="60" font-weight="700">$${number(s.balance)}</text>${metrics
     .map(([label, value], i) => {
       const x = 48 + (i % 4) * 252,
         y = 295 + Math.floor(i / 4) * 116;
@@ -211,5 +235,5 @@ export function summaryCardSvg(s: Summary) {
     })
     .join(
       "",
-    )}<text x="48" y="526" font-size="16" fill="#97a5ab">BALANCE BY COMPLETED TRADE</text><path d="M48 560H1032M48 610H1032M48 660H1032" stroke="#283438" stroke-dasharray="4 6"/><polyline points="${points}" fill="none" stroke="${color}" stroke-width="4"/><text x="48" y="704" font-size="16" fill="#97a5ab">START · $${number(startingBalanceOf(s))}</text><text x="1032" y="704" text-anchor="end" font-size="16" fill="#97a5ab">TRADE ${s.trades.length} · $${number(values[values.length - 1])}</text><text x="48" y="750" font-size="15" fill="#97a5ab">Trading simulation · Net results include fees · For practice</text></g></svg>`;
+    )}<text x="48" y="526" font-size="16" fill="#97a5ab">BALANCE BY COMPLETED TRADE</text><path d="M48 560H1032M48 610H1032M48 660H1032" stroke="#283438" stroke-dasharray="4 6"/><polyline points="${points}" fill="none" stroke="${color}" stroke-width="4"/><text x="48" y="704" font-size="16" fill="#97a5ab">START · $${number(startingBalanceOf(s))}</text><text x="1032" y="704" text-anchor="end" font-size="16" fill="#97a5ab">TRADE ${s.trades.length} · $${number(values[values.length - 1])}</text>${s.challenge ? `<text x="48" y="731" font-size="15" fill="#97a5ab">Static drawdown limit: ${number(s.challenge.maxDrawdownPercent)}% · Profit target: ${number(s.challenge.targetProfitPercent)}% · Max equity drawdown: ${number(s.maxEquityDrawdown ?? 0)}%</text>` : ""}<text x="48" y="750" font-size="15" fill="#97a5ab">Trading simulation · Net results include fees · For practice</text></g></svg>`;
 }
