@@ -80,3 +80,35 @@ export async function removeTradeScreenshots(ids: Iterable<string>) {
     /* Optional storage. */
   }
 }
+
+/** Clear historical and orphaned screenshots but leave the current active game intact. */
+export async function clearHistoricalTradeScreenshots(
+  keepIds: Iterable<string>,
+): Promise<boolean> {
+  const keep = new Set(keepIds);
+  for (const id of fallback.keys()) if (!keep.has(id)) fallback.delete(id);
+  if (typeof indexedDB === "undefined") return true;
+  try {
+    const db = await openDatabase();
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(STORE, "readwrite");
+        const request = tx.objectStore(STORE).openCursor();
+        request.onsuccess = () => {
+          const cursor = request.result;
+          if (!cursor) return;
+          if (typeof cursor.key !== "string" || !keep.has(cursor.key))
+            cursor.delete();
+          cursor.continue();
+        };
+        tx.oncomplete = () => resolve();
+        tx.onerror = tx.onabort = () => reject(tx.error);
+      });
+      return true;
+    } finally {
+      db.close();
+    }
+  } catch {
+    return false;
+  }
+}

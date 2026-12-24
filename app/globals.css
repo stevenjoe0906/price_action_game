@@ -3375,3 +3375,129 @@ select {
 .trade-chart-preview img { display: block; max-width: 100%; max-height: 85dvh; object-fit: contain; }
 
 .capturing-chart .chart-workbench, .capturing-chart .chart-heading { pointer-events: none; }
+
+/* Classic / Challenge selection and challenge journal */
+.mode-picker {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+}
+.mode-picker > button {
+  flex: 1;
+  justify-content: center;
+  white-space: nowrap;
+}
+.mode-picker > button[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--panel-raised));
+}
+.empty-chart > .mode-picker {
+  width: min(280px, 90%);
+  margin-bottom: 12px;
+}
+.empty-chart > .empty-notes {
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.modal .mode-picker {
+  margin-bottom: 14px;
+}
+.challenge-amount-field {
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  margin: 0 0 16px;
+}
+.challenge-amount-field > legend {
+  margin-bottom: 8px;
+  font-size: 0.9375rem;
+  color: var(--text);
+}
+.challenge-amount-field > div {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.challenge-amount-field label {
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+.challenge-amount-field input {
+  display: block;
+  width: 100%;
+  margin-top: 5px;
+  padding: 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  color: var(--text);
+  background: var(--bg);
+  font: inherit;
+  font-size: 1rem;
+}
+.challenge-thresholds {
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 9px 12px;
+  margin-bottom: 12px;
+}
+.challenge-progress {
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  padding: 6px 0;
+}
+.challenge-progress > .detail,
+.challenge-thresholds > .detail {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+.challenge-progress > .detail {
+  padding: 5px 17px;
+}
+.challenge-thresholds > .detail {
+  padding: 5px 0;
+}
+.challenge-progress progress {
+  display: block;
+  width: calc(100% - 28px);
+  height: 7px;
+  margin: 5px 14px 9px;
+  accent-color: var(--green);
+}
+.history-mode-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: flex-start;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+.history-mode-bar .mode-picker {
+  flex: 1;
+  margin-bottom: 0;
+}
+.clear-statistics {
+  color: var(--red);
+}
+.danger-button {
+  background: color-mix(in srgb, var(--red) 13%, var(--panel-raised));
+  color: var(--red);
+  border: 1px solid var(--red);
+  border-radius: 5px;
+  padding: 10px 15px;
+  font-weight: 600;
+}
+.challenge-history {
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 14px;
+  padding-top: 12px;
+  padding-bottom: 14px;
+  gap: 14px;
+}
+.summary-mode {
+  display: flex;
+  justify-content: space-between;
+  margin: 12px 0;
+}

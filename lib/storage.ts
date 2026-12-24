@@ -1,3 +1,11 @@
+import {
+  DEFAULT_CHALLENGE,
+  modeOf,
+  validChallenge,
+  type GameMode,
+  type ChallengeConfig,
+  type ChallengeOutcome,
+} from "./challenge";
 import { INTERVALS, type Interval } from "./market";
 import type { Theme } from "./theme";
 import {
@@ -19,6 +27,8 @@ export const DISPLAY_SIZES = {
 } as const;
 export type DisplaySize = keyof typeof DISPLAY_SIZES;
 export type Settings = {
+  mode?: GameMode;
+  challenge?: ChallengeConfig;
   startingBalance: number;
   risk: number;
   interval: Interval;
@@ -37,6 +47,10 @@ type LegacyTurn = {
   symbol?: TradeSource["symbol"];
 };
 export type Summary = {
+  mode?: GameMode;
+  challenge?: ChallengeConfig;
+  outcome?: ChallengeOutcome;
+  maxEquityDrawdown?: number;
   startingBalance?: number;
   id: string;
   date: string;
@@ -68,6 +82,16 @@ export function loadSettings(): Settings {
     )
       return defaults;
     return {
+      ...(s.mode === "classic" || s.mode === "challenge"
+        ? { mode: s.mode }
+        : {}),
+      ...(s.challenge
+        ? {
+            challenge: validChallenge(s.challenge)
+              ? s.challenge
+              : { ...DEFAULT_CHALLENGE },
+          }
+        : {}),
       startingBalance: validStartingBalance(s.startingBalance)
         ? s.startingBalance
         : defaults.startingBalance,
@@ -87,22 +111,25 @@ export function loadSummaries(): Summary[] {
   try {
     const s = JSON.parse(localStorage.getItem("pa-summaries") ?? "[]");
     return Array.isArray(s)
-      ? s
-          .filter(
-            (x) =>
-              x &&
-              typeof x.id === "string" &&
-              Array.isArray(x.trades) &&
-              Number.isFinite(x.balance),
-          )
-          .slice(0, 10)
-          .map(upgradeSummary)
+      ? retainSummaries(
+          s
+            .filter(
+              (x) =>
+                x &&
+                typeof x.id === "string" &&
+                Array.isArray(x.trades) &&
+                Number.isFinite(x.balance),
+            )
+            .map(upgradeSummary),
+        )
       : [];
   } catch {
     return [];
   }
 }
 export function saveSettings(s: Settings) {
+  if (s.challenge && !validChallenge(s.challenge))
+    throw new Error("Invalid challenge configuration.");
   if (!validStartingBalance(s.startingBalance))
     throw new Error(
       "Starting balance must be a whole number from 10 to 100,000 USDT.",
@@ -115,6 +142,14 @@ export function summarize(g: Game): Summary {
       globalThis.crypto?.randomUUID?.() ??
       `${Date.now()}-${Math.random().toString(36).slice(2)}`,
     date: new Date().toISOString(),
+    mode: modeOf(g),
+    ...(g.challenge
+      ? {
+          challenge: { ...g.challenge },
+          outcome: g.outcome,
+          maxEquityDrawdown: g.maxEquityDrawdown,
+        }
+      : {}),
     startingBalance: startingBalanceOf(g),
     balance: g.balance,
     net: g.balance - startingBalanceOf(g),
@@ -125,6 +160,7 @@ export function summarize(g: Game): Summary {
 }
 /** Map old chart metadata to individual trades without discarding history. */
 export function upgradeSummary(s: Summary): Summary {
+  s = { ...s, mode: modeOf(s) };
   if (!Array.isArray(s.turns)) return s;
   const { turns, ...rest } = s;
   const sources = turns.flatMap((t) =>
@@ -154,8 +190,19 @@ export function upgradeSummary(s: Summary): Summary {
     }),
   };
 }
+/** Preserve the existing ten-game history independently for each mode. */
+export function retainSummaries(summaries: Summary[]): Summary[] {
+  const count = { classic: 0, challenge: 0 };
+  return summaries.filter((s) => ++count[modeOf(s)] <= 10);
+}
+export function clearSummaries() {
+  localStorage.removeItem("pa-summaries");
+}
 export function saveSummary(s: Summary) {
-  const all = [s, ...loadSummaries()].slice(0, 10);
+  const all = retainSummaries([
+    s,
+    ...loadSummaries().filter((old) => old.id !== s.id),
+  ]);
   localStorage.setItem("pa-summaries", JSON.stringify(all));
   return all;
 }

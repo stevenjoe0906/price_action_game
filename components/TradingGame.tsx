@@ -3,11 +3,23 @@ import dynamic from "next/dynamic";
 import { averageRatio, formatRatio, profitLossRatio } from "@/lib/trade-ratio";
 import SummaryExport from "./SummaryExport";
 import TradeScreenshot from "./TradeScreenshot";
+import {
+  DEFAULT_CHALLENGE,
+  challengeStats,
+  drawdownFloor,
+  profitTarget,
+  percentToMoney,
+  moneyToPercent,
+  modeOf,
+  validChallenge,
+  type GameMode,
+} from "@/lib/challenge";
 import { tradeBalances } from "@/lib/game-export";
 import {
   screenshotId,
   saveTradeScreenshot,
   removeTradeScreenshots,
+  clearHistoricalTradeScreenshots,
 } from "@/lib/trade-screenshots";
 import { chartPrice } from "@/lib/chart-display";
 import ResizableChartPanels from "./ResizableChartPanels";
@@ -66,6 +78,8 @@ import {
   loadSummaries,
   saveSettings,
   saveSummary,
+  clearSummaries,
+  retainSummaries,
   summarize,
   type Settings,
   type Summary,
@@ -88,6 +102,16 @@ const money = (n: number) =>
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   });
+const nextBalance = (settings: Settings) =>
+  modeOf(settings) === "challenge"
+    ? (settings.challenge ?? DEFAULT_CHALLENGE).startingBalance
+    : settings.startingBalance;
+const modeName = (mode: GameMode) =>
+  mode === "challenge" ? "Challenge" : "Classic";
+const outcomeName = (outcome: string | undefined) =>
+  outcome ? outcome[0].toUpperCase() + outcome.slice(1) : "In progress";
+const inputNumber = (n: number) =>
+  Number.isFinite(n) ? String(+n.toPrecision(14)) : "";
 const price = (n: number) => n.toFixed(4);
 const signed = (n: number) => `${n >= 0 ? "+" : "−"}${money(Math.abs(n))}`;
 const tone = (n: number) => (n >= 0 ? "positive" : "negative");
@@ -304,9 +328,17 @@ export default function TradingGame() {
   const [positionSL, setPositionSL] = useState("");
   const [positionTP, setPositionTP] = useState("");
   const [modal, setModal] = useState<
-    "settings" | "history" | "rules" | "chart-help" | "restart" | null
+    | "settings"
+    | "history"
+    | "rules"
+    | "chart-help"
+    | "restart"
+    | "clear-history"
+    | null
   >(null);
   const [saved, setSaved] = useState<Summary[]>([]);
+  const [historyMode, setHistoryMode] = useState<GameMode>("classic");
+  const [clearing, setClearing] = useState(false);
   const [selected, setSelected] = useState<Summary | null>(null);
   const [error, setError] = useState("");
   const [toast, setToast] = useState("");
@@ -314,9 +346,26 @@ export default function TradingGame() {
   const [draftStartingBalance, setDraftStartingBalance] = useState(
     String(INITIAL_BALANCE),
   );
-  const draftBalanceValid =
-    draftStartingBalance.trim() !== "" &&
-    validStartingBalance(Number(draftStartingBalance));
+  const [draftChallengeBalance, setDraftChallengeBalance] = useState(
+    String(DEFAULT_CHALLENGE.startingBalance),
+  );
+  const [draftDD, setDraftDD] = useState(
+    String(DEFAULT_CHALLENGE.maxDrawdownPercent),
+  );
+  const [draftTarget, setDraftTarget] = useState(
+    String(DEFAULT_CHALLENGE.targetProfitPercent),
+  );
+  const draftIsChallenge = modeOf(draft) === "challenge";
+  const challengeDraft = {
+    startingBalance: Number(draftChallengeBalance),
+    maxDrawdownPercent: Number(draftDD),
+    targetProfitPercent: Number(draftTarget),
+  };
+  const draftChallengeValid = validChallenge(challengeDraft);
+  const draftBalanceValid = draftIsChallenge
+    ? validStartingBalance(challengeDraft.startingBalance)
+    : draftStartingBalance.trim() !== "" &&
+      validStartingBalance(Number(draftStartingBalance));
   const summarySaved = useRef(false);
   const hold = useRef<ReturnType<typeof createReplayTimer> | null>(null);
   const speedRef = useRef(speed);
@@ -352,6 +401,12 @@ export default function TradingGame() {
     gameRef.current = g;
     setGame(g);
     if (g.notice) setToast(g.notice);
+    if (g.status !== "active") {
+      setPlaying(false);
+      hold.current?.stop();
+      hold.current = null;
+      setTicket(false);
+    }
     if (!ids.length) return Promise.resolve();
     // Freeze the replay at the exit candle until the complete chart image is read.
     capturing.current = true;
@@ -445,6 +500,7 @@ export default function TradingGame() {
       summarySaved.current = true;
       const summary = summarize(game);
       setSelected(summary);
+      setHistoryMode(modeOf(summary));
       setModal("history");
       try {
         setSaved(saveJournalSummary(summary));
@@ -452,7 +508,7 @@ export default function TradingGame() {
         setToast(
           "Game completed, but browser storage is unavailable. This summary will be lost on refresh.",
         );
-        setSaved((previous) => [summary, ...previous].slice(0, 10));
+        setSaved((previous) => retainSummaries([summary, ...previous]));
       }
     }
   }, [game, captureJob]);
@@ -506,11 +562,15 @@ export default function TradingGame() {
           // Finish and capture on the old chart before replacing it.
           await commit(ended);
         }
+        const currentSettings = settingsRef.current;
         g = createGame(
           last.close,
           last.time,
-          settingsRef.current.startingBalance,
+          nextBalance(currentSettings),
           source,
+          modeOf(currentSettings) === "challenge"
+            ? (currentSettings.challenge ?? DEFAULT_CHALLENGE)
+            : undefined,
         );
         summarySaved.current = false;
       }
@@ -902,7 +962,7 @@ export default function TradingGame() {
   ]);
   const startingBalance = game
     ? startingBalanceOf(game)
-    : settings.startingBalance;
+    : nextBalance(settings);
   const balance = game?.balance ?? startingBalance;
   const upnl = game ? unrealized(game) : 0;
   const closed = game?.trades ?? [];
@@ -927,7 +987,53 @@ export default function TradingGame() {
   const openSettings = () => {
     setDraft(settings);
     setDraftStartingBalance(String(settings.startingBalance));
+    const challenge = settings.challenge ?? DEFAULT_CHALLENGE;
+    setDraftChallengeBalance(String(challenge.startingBalance));
+    setDraftDD(String(challenge.maxDrawdownPercent));
+    setDraftTarget(String(challenge.targetProfitPercent));
     setModal("settings");
+  };
+  const selectNextMode = (mode: GameMode) => {
+    const updated = { ...settings, mode };
+    setSettings(updated);
+    try {
+      saveSettings(updated);
+    } catch {
+      setToast("Mode changed for this session only.");
+    }
+  };
+  const historyRecords = saved.filter((s) => modeOf(s) === historyMode);
+  const stats = challengeStats(historyRecords);
+  const clearHistory = async () => {
+    if (locked.current || capturing.current || clearing) return;
+    locked.current = true;
+    setClearing(true);
+    try {
+      clearSummaries();
+      setSaved([]);
+      setSelected(null);
+      const current = gameRef.current;
+      const keep =
+        current && current.status !== "finished"
+          ? current.trades.flatMap((t) =>
+              t.screenshotId ? [t.screenshotId] : [],
+            )
+          : [];
+      const removed = await clearHistoricalTradeScreenshots(keep);
+      setToast(
+        removed
+          ? "All statistics cleared."
+          : "Statistics cleared, but screenshot storage could not be cleared. Try Clear Statistics again.",
+      );
+      setModal("history");
+    } catch {
+      setToast(
+        "Could not clear statistics. Check browser storage and try again.",
+      );
+    } finally {
+      locked.current = false;
+      setClearing(false);
+    }
   };
   return (
     <main className={`app-shell ${game ? "has-session" : ""}`}>
@@ -947,9 +1053,10 @@ export default function TradingGame() {
           </button>
           <button
             className="history-button"
-            disabled={!!captureJob}
+            disabled={!!captureJob || loading}
             onClick={() => {
               setSelected(null);
+              setHistoryMode(game ? modeOf(game) : modeOf(settings));
               setModal("history");
             }}
           >
@@ -1205,6 +1312,11 @@ export default function TradingGame() {
                   <br />
                   No dates. No familiar prices. Just price action.
                 </p>
+                <ModePicker
+                  value={modeOf(settings)}
+                  onChange={selectNextMode}
+                  disabled={loading}
+                />
                 <button
                   className="primary-button large"
                   disabled={loading}
@@ -1219,10 +1331,12 @@ export default function TradingGame() {
                   {!loading && <Icon name="arrow" />}
                 </button>
                 <div className="empty-notes">
+                  <span>${money(nextBalance(settings))} starting balance</span>
                   <span>
-                    ${money(settings.startingBalance)} starting balance
+                    {modeOf(settings) === "challenge"
+                      ? `Max loss ${(settings.challenge ?? DEFAULT_CHALLENGE).maxDrawdownPercent}% · Target ${(settings.challenge ?? DEFAULT_CHALLENGE).targetProfitPercent}%`
+                      : "30 trades"}
                   </span>
-                  <span>30 trades</span>
                   <span>100% simulated</span>
                 </div>
               </div>
@@ -1679,22 +1793,58 @@ export default function TradingGame() {
           </section>
           <section className="panel game-status" aria-label="Game statistics">
             <div className="panel-title">
-              <h2>This game</h2>
+              <h2>{game ? modeName(modeOf(game)) + " game" : "This game"}</h2>
               <GameProgress game={game} />
             </div>
             <Detail
               label="Status"
               value={
-                !game
-                  ? "Not started"
-                  : game.status === "active"
-                    ? "In progress"
-                    : game.status === "chart-ended"
-                      ? "Chart complete"
-                      : "Complete"
+                game?.outcome
+                  ? outcomeName(game.outcome)
+                  : !game
+                    ? "Not started"
+                    : game.status === "active"
+                      ? "In progress"
+                      : game.status === "chart-ended"
+                        ? "Chart complete"
+                        : "Complete"
               }
             />
             <Detail label="Balance" value={`$${money(balance)}`} />
+            {game?.challenge && (
+              <div className="challenge-progress">
+                <Detail label="Equity" value={`$${money(equity(game))}`} />
+                <Detail
+                  label="Drawdown floor"
+                  value={`$${money(drawdownFloor(game.challenge))}`}
+                />
+                <Detail
+                  label="Loss allowance left"
+                  value={`$${money(Math.max(0, equity(game) - drawdownFloor(game.challenge)))}`}
+                />
+                <Detail
+                  label="Target balance"
+                  value={`$${money(profitTarget(game.challenge))}`}
+                />
+                <Detail
+                  label="Profit target progress"
+                  value={`${(((game.balance - startingBalance) / (profitTarget(game.challenge) - startingBalance)) * 100).toFixed(1)}%`}
+                />
+                <progress
+                  aria-label="Profit target progress"
+                  max={100}
+                  value={Math.max(
+                    0,
+                    Math.min(
+                      100,
+                      ((game.balance - startingBalance) /
+                        (profitTarget(game.challenge) - startingBalance)) *
+                        100,
+                    ),
+                  )}
+                />
+              </div>
+            )}
             <Detail
               label="PnL"
               value={signed(balance - startingBalance)}
@@ -1760,7 +1910,8 @@ export default function TradingGame() {
           <p>
             Your open position will close at the last visible price and pending
             orders will be canceled. This game’s trades will be saved in
-            Statistics. A new game starts at ${money(settings.startingBalance)}.
+            Statistics. A new {modeName(modeOf(settings))} game starts at $
+            {money(nextBalance(settings))}.
           </p>
           <div className="restart-actions">
             <button className="secondary-button" onClick={() => setModal(null)}>
@@ -1807,8 +1958,8 @@ export default function TradingGame() {
             </p>
             <p>
               At the end of history, pending orders cancel and positions close
-              at the last displayed candle. Refresh to continue until 30 trades
-              are complete.
+              at the last displayed candle. Refresh to continue until your game
+              ends.
             </p>
             <a
               href="https://www.tradingview.com/"
@@ -1826,6 +1977,13 @@ export default function TradingGame() {
           subtitle="Settings are saved on this browser."
           close={() => setModal(null)}
         >
+          <label className="field-label">
+            Game mode <span>Next game</span>
+          </label>
+          <ModePicker
+            value={modeOf(draft)}
+            onChange={(mode) => setDraft((d) => ({ ...d, mode }))}
+          />
           <div className="settings-balance">
             <label className="field-label" htmlFor="starting-balance">
               Starting balance <span>USDT · Next game</span>
@@ -1836,9 +1994,15 @@ export default function TradingGame() {
                 min={MIN_STARTING_BALANCE}
                 max={MAX_STARTING_BALANCE}
                 step="1"
-                value={draftStartingBalance}
+                value={
+                  draftIsChallenge
+                    ? draftChallengeBalance
+                    : draftStartingBalance
+                }
                 onInput={(event) =>
-                  setDraftStartingBalance(event.currentTarget.value)
+                  (draftIsChallenge
+                    ? setDraftChallengeBalance
+                    : setDraftStartingBalance)(event.currentTarget.value)
                 }
                 aria-invalid={!draftBalanceValid}
                 aria-describedby="starting-balance-help"
@@ -1850,6 +2014,46 @@ export default function TradingGame() {
                 : "Enter a whole number from 10 to 100,000 USDT."}
             </p>
           </div>
+          {draftIsChallenge && (
+            <>
+              <ChallengeAmountField
+                label="Max drawdown"
+                balance={challengeDraft.startingBalance}
+                percent={draftDD}
+                setPercent={setDraftDD}
+              />
+              <ChallengeAmountField
+                label="Target profit"
+                balance={challengeDraft.startingBalance}
+                percent={draftTarget}
+                setPercent={setDraftTarget}
+              />
+              {draftChallengeValid ? (
+                <div className="challenge-thresholds">
+                  <Detail
+                    label="Failure equity"
+                    value={`$${money(drawdownFloor(challengeDraft))}`}
+                    className="negative"
+                  />
+                  <Detail
+                    label="Target balance"
+                    value={`$${money(profitTarget(challengeDraft))}`}
+                    className="positive"
+                  />
+                </div>
+              ) : (
+                <p className="input-help" role="status">
+                  Drawdown must be greater than 0 and at most 100%; profit
+                  target must be greater than 0.
+                </p>
+              )}
+              <p className="input-help">
+                Static drawdown uses live replay equity. Profit target uses
+                realized balance after fees. Balance changes preserve
+                percentages.
+              </p>
+            </>
+          )}
           <div className="settings-execution">
             <span>Execution model</span>
             <p>Simulated execution · 0.01% market slippage · No funding</p>
@@ -1932,7 +2136,9 @@ export default function TradingGame() {
           </label>
           <button
             className="primary-button full"
-            disabled={!draftBalanceValid}
+            disabled={
+              !draftBalanceValid || (draftIsChallenge && !draftChallengeValid)
+            }
             onClick={() => {
               if (
                 !Number.isFinite(draft.risk) ||
@@ -1942,10 +2148,21 @@ export default function TradingGame() {
                 setToast("Risk must be greater than 0 and no more than 100%.");
                 return;
               }
-              if (!draftBalanceValid) return;
+              if (
+                !draftBalanceValid ||
+                (draftIsChallenge && !draftChallengeValid)
+              )
+                return;
               const updated = {
                 ...draft,
-                startingBalance: Number(draftStartingBalance),
+                startingBalance: validStartingBalance(
+                  Number(draftStartingBalance),
+                )
+                  ? Number(draftStartingBalance)
+                  : settings.startingBalance,
+                challenge: draftChallengeValid
+                  ? challengeDraft
+                  : settings.challenge,
               };
               setSettings(updated);
               try {
@@ -1965,6 +2182,36 @@ export default function TradingGame() {
           </p>
         </Modal>
       )}
+      {modal === "clear-history" && (
+        <Modal
+          title="Clear all statistics?"
+          close={() => {
+            if (!clearing) setModal("history");
+          }}
+        >
+          <p>
+            All saved Classic and Challenge game records, trade history and
+            screenshots will be permanently deleted. Your settings and any
+            active game will be preserved. This cannot be undone.
+          </p>
+          <div className="restart-actions">
+            <button
+              className="secondary-button"
+              disabled={clearing}
+              onClick={() => setModal("history")}
+            >
+              Cancel
+            </button>
+            <button
+              className="danger-button"
+              disabled={clearing}
+              onClick={() => void clearHistory()}
+            >
+              {clearing ? "Clearing…" : "Clear All"}
+            </button>
+          </div>
+        </Modal>
+      )}
       {modal === "history" && (
         <Modal
           title={
@@ -1979,38 +2226,95 @@ export default function TradingGame() {
           subtitle={
             selected
               ? "Game summary · net results include all trading fees"
-              : "Your last 10 completed or restarted games, saved on this browser."
+              : "Your last 10 completed or restarted games per mode, saved on this browser."
           }
           close={() => setModal(null)}
           wide
         >
-          {!selected && game && game.status !== "finished" && (
-            <button
-              className="secondary-button full current-summary"
-              onClick={() =>
-                setSelected({
-                  ...summarize(game),
-                  id: "current",
-                  trades: game.trades.map((t, i) =>
-                    game.status === "active" && i >= chartTradeStart.current
-                      ? { ...t, source: undefined }
-                      : t,
-                  ),
-                })
-              }
-            >
-              View current game{" "}
-              <span>
-                {game.trades.length} / {TRADES_PER_GAME} trades{" "}
-                <Icon name="arrow" size={15} />
-              </span>
-            </button>
+          {!selected && (
+            <>
+              <div className="history-mode-bar">
+                <ModePicker value={historyMode} onChange={setHistoryMode} />
+                <button
+                  className="secondary-button clear-statistics"
+                  disabled={loading || !!captureJob}
+                  onClick={() => setModal("clear-history")}
+                >
+                  Clear Statistics
+                </button>
+              </div>
+              {historyMode === "challenge" && (
+                <div className="summary-metrics challenge-history">
+                  <Detail
+                    label="Saved challenges"
+                    value={String(stats.total)}
+                  />
+                  <Detail
+                    label="Passed"
+                    value={String(stats.passed)}
+                    className="positive"
+                  />
+                  <Detail
+                    label="Failed"
+                    value={String(stats.failed)}
+                    className="negative"
+                  />
+                  <Detail label="Abandoned" value={String(stats.abandoned)} />
+                  <Detail
+                    label="Pass rate"
+                    value={
+                      stats.passRate === null
+                        ? "—"
+                        : stats.passRate.toFixed(1) + "%"
+                    }
+                  />
+                  <Detail
+                    label="Avg. trades to pass"
+                    value={stats.averageTradesToPass?.toFixed(1) ?? "—"}
+                  />
+                  <Detail
+                    label="Avg. max equity drawdown"
+                    value={
+                      stats.averageMaxDrawdown === null
+                        ? "—"
+                        : stats.averageMaxDrawdown.toFixed(2) + "%"
+                    }
+                  />
+                </div>
+              )}
+            </>
           )}
+          {!selected &&
+            game &&
+            modeOf(game) === historyMode &&
+            game.status !== "finished" && (
+              <button
+                className="secondary-button full current-summary"
+                onClick={() =>
+                  setSelected({
+                    ...summarize(game),
+                    id: "current",
+                    trades: game.trades.map((t, i) =>
+                      game.status === "active" && i >= chartTradeStart.current
+                        ? { ...t, source: undefined }
+                        : t,
+                    ),
+                  })
+                }
+              >
+                View current game{" "}
+                <span>
+                  {game.trades.length}
+                  {game.challenge ? "" : ` / ${TRADES_PER_GAME}`} trades{" "}
+                  <Icon name="arrow" size={15} />
+                </span>
+              </button>
+            )}
           {selected ? (
             <SummaryView summary={selected} back={() => setSelected(null)} />
-          ) : saved.length ? (
+          ) : historyRecords.length ? (
             <div className="history-list">
-              {saved.map((s) => (
+              {historyRecords.map((s) => (
                 <button key={s.id} onClick={() => setSelected(s)}>
                   <span>
                     <strong>
@@ -2022,11 +2326,13 @@ export default function TradingGame() {
                     </strong>
                     <small>
                       {s.trades.length} trades
-                      {s.liquidated
-                        ? " · Liquidated"
-                        : s.restarted
-                          ? " · Restarted"
-                          : ""}
+                      {s.outcome
+                        ? " · " + outcomeName(s.outcome)
+                        : s.liquidated
+                          ? " · Liquidated"
+                          : s.restarted
+                            ? " · Restarted"
+                            : ""}
                     </small>
                   </span>
                   <strong className={tone(s.net)}>
@@ -2039,7 +2345,11 @@ export default function TradingGame() {
             <div className="history-empty">
               <Icon name="history" size={38} />
               <h3>Your story starts with one game.</h3>
-              <p>Complete 30 trades to save your first summary.</p>
+              <p>
+                {historyMode === "challenge"
+                  ? "Finish or restart a challenge to save your first summary."
+                  : "Complete 30 trades to save your first summary."}
+              </p>
             </div>
           )}
         </Modal>
@@ -2047,7 +2357,7 @@ export default function TradingGame() {
       {modal === "rules" && (
         <Modal
           title="Train the decision. Not the hindsight."
-          subtitle="Thirty trades. A new perspective each time."
+          subtitle="Classic and Challenge modes."
           close={() => setModal(null)}
           wide
         >
@@ -2087,9 +2397,11 @@ export default function TradingGame() {
               <span>04</span>
               <h3>Reflect, then repeat</h3>
               <p>
-                Complete 30 position cycles to finish the game. Refresh the
-                chart whenever you have no open position or pending orders.
-                Liquidation ends the game early.
+                Classic ends after 30 position cycles; Challenge ends when
+                equity reaches its static drawdown floor or realized balance
+                reaches its profit target. Refresh the chart whenever you have
+                no open position or pending orders. Liquidation ends the game
+                early.
               </p>
             </article>
           </div>
@@ -2215,6 +2527,22 @@ function SummaryView({
   return (
     <>
       <SummaryExport summary={s} />
+      <div className="summary-mode">
+        <strong>{modeName(modeOf(s))} Mode</strong>
+        {s.challenge && (
+          <span
+            className={
+              s.outcome === "passed"
+                ? "positive"
+                : s.outcome === "failed"
+                  ? "negative"
+                  : ""
+            }
+          >
+            {outcomeName(s.outcome)}
+          </span>
+        )}
+      </div>
       <div className="summary-top">
         <div>
           <span>
@@ -2232,6 +2560,23 @@ function SummaryView({
           Realized results so far. Open-position P&L is shown on the dashboard;
           the balance plot includes completed trades.
         </p>
+      )}
+      {s.challenge && (
+        <div className="summary-metrics challenge-history">
+          <Detail label="Starting balance" value={`$${money(initial)}`} />
+          <Detail
+            label="Max drawdown limit"
+            value={`${s.challenge.maxDrawdownPercent}% ($${money(initial - drawdownFloor(s.challenge))})`}
+          />
+          <Detail
+            label="Target profit"
+            value={`${s.challenge.targetProfitPercent}% ($${money(profitTarget(s.challenge) - initial)})`}
+          />
+          <Detail
+            label="Max equity drawdown"
+            value={`${(s.maxEquityDrawdown ?? 0).toFixed(2)}%`}
+          />
+        </div>
       )}
       <div className="summary-metrics">
         <Detail
@@ -2258,7 +2603,11 @@ function SummaryView({
         />
         <Detail
           label="Progress"
-          value={`${s.trades.length} / ${TRADES_PER_GAME}`}
+          value={
+            s.challenge
+              ? `${(((s.balance - initial) / (profitTarget(s.challenge) - initial)) * 100).toFixed(1)}% of target`
+              : `${s.trades.length} / ${TRADES_PER_GAME}`
+          }
         />
       </div>
       <div className="equity-chart">
@@ -2343,8 +2692,90 @@ function GameProgress({ game }: { game: Game | null }) {
     <div className="game-progress" aria-label="Completed trades">
       <strong>
         {game ? String(game.trades.length).padStart(2, "0") : "—"}{" "}
-        <span>/ {TRADES_PER_GAME}</span>
+        <span>{game?.challenge ? " trades" : `/ ${TRADES_PER_GAME}`}</span>
       </strong>
     </div>
+  );
+}
+
+function ModePicker({
+  value,
+  onChange,
+  disabled = false,
+}: {
+  value: GameMode;
+  onChange: (mode: GameMode) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <div className="mode-picker" role="group" aria-label="Game mode">
+      {(["classic", "challenge"] as const).map((mode) => (
+        <button
+          key={mode}
+          type="button"
+          className="secondary-button"
+          disabled={disabled}
+          aria-pressed={value === mode}
+          onClick={() => onChange(mode)}
+        >
+          {modeName(mode)}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function ChallengeAmountField({
+  label,
+  balance,
+  percent,
+  setPercent,
+}: {
+  label: string;
+  balance: number;
+  percent: string;
+  setPercent: (value: string) => void;
+}) {
+  const amount =
+    percent.trim() !== "" && balance > 0
+      ? inputNumber(percentToMoney(balance, Number(percent)))
+      : "";
+  return (
+    <fieldset className="challenge-amount-field">
+      <legend>{label}</legend>
+      <div>
+        <label>
+          %
+          <input
+            aria-label={label + " (%)"}
+            type="number"
+            step="any"
+            min="0"
+            value={percent}
+            onInput={(e) => setPercent(e.currentTarget.value)}
+          />
+        </label>
+        <label>
+          USDT
+          <input
+            aria-label={label + " (USDT)"}
+            type="number"
+            step="any"
+            min="0"
+            value={amount}
+            disabled={!(balance > 0)}
+            onInput={(e) =>
+              setPercent(
+                e.currentTarget.value === ""
+                  ? ""
+                  : inputNumber(
+                      moneyToPercent(balance, Number(e.currentTarget.value)),
+                    ),
+              )
+            }
+          />
+        </label>
+      </div>
+    </fieldset>
   );
 }

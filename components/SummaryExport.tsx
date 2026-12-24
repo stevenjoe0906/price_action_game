@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { modeOf } from "@/lib/challenge";
 import type { Summary } from "@/lib/storage";
 import { exportJournal } from "@/lib/journal-export";
 import { summaryCardSvg, summaryCsv, tradesCsv } from "@/lib/game-export";
@@ -50,7 +51,7 @@ export default function SummaryExport({ summary }: { summary: Summary }) {
   const [message, setMessage] = useState("");
   const [imageError, setImageError] = useState(false);
   const urls = useRef<string[]>([]);
-  const base = `price-action-${summary.date.replace(/[^0-9]/g, "").slice(0, 14)}-${summary.id.replace(/[^a-zA-Z0-9-]/g, "").slice(0, 8)}`;
+  const base = `price-action-${modeOf(summary)}-${summary.date.replace(/[^0-9]/g, "").slice(0, 14)}-${summary.id.replace(/[^a-zA-Z0-9-]/g, "").slice(0, 8)}`;
   useEffect(() => {
     setCard(null);
     setPreview(false);

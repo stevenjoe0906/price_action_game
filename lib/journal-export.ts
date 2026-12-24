@@ -1,5 +1,6 @@
 import { strToU8, zipSync } from "fflate";
 import { screenshotFilename, summaryCsv, tradesCsv } from "./game-export";
+import { modeOf } from "./challenge";
 import type { Summary } from "./storage";
 import { readTradeScreenshot } from "./trade-screenshots";
 
@@ -21,7 +22,7 @@ export async function exportJournal(
       return { ...trade, screenshotId: image ? trade.screenshotId : undefined };
     }),
   );
-  const exported = { ...summary, trades };
+  const exported = { ...summary, mode: modeOf(summary), trades };
   missingCharts.sort((a, b) => a - b);
   files["summary.csv"] = strToU8(summaryCsv(exported));
   files["trades.csv"] = strToU8(tradesCsv(exported));
