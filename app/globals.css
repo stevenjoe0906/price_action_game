@@ -1206,7 +1206,8 @@ th:last-child {
   color: var(--muted);
 }
 .field-label input,
-.field-label select {
+.field-label select,
+.challenge-amount-field input {
   width: 100%;
   padding: 11px 12px;
   margin-top: 2px;
@@ -3375,14 +3376,14 @@ select {
   min-width: 0;
   border: 0;
   padding: 0;
-  margin: 0 0 16px;
+  margin: 0 0 15px;
 }
 .challenge-amount-field > legend {
   width: 100%;
   padding: 0;
   margin-bottom: 8px;
   font-size: 0.9375rem;
-  color: var(--text);
+  color: var(--text-secondary);
 }
 .challenge-field-heading {
   display: flex;
@@ -3394,7 +3395,7 @@ select {
 .challenge-field-threshold {
   margin-left: auto;
   color: var(--muted);
-  font-size: 0.8125rem;
+  font-size: 0.875rem;
   text-align: right;
 }
 .challenge-field-threshold strong {
@@ -3409,19 +3410,11 @@ select {
 }
 .challenge-amount-field label {
   color: var(--muted);
-  font-size: 0.8125rem;
+  font-size: 0.875rem;
 }
 .challenge-amount-field input {
   display: block;
-  width: 100%;
-  margin-top: 5px;
-  padding: 9px;
-  border: 1px solid var(--border-strong);
-  border-radius: 4px;
-  color: var(--text);
-  background: var(--bg);
-  font: inherit;
-  font-size: 1rem;
+  font-size: 0.9375rem;
 }
 .challenge-progress {
   border-top: 1px solid var(--border);
@@ -3481,21 +3474,9 @@ select {
 }
 
 /* Independent mode-specific preferences appear alongside common settings. */
-.mode-settings {
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  padding: 14px;
-  margin-bottom: 23px;
-}
 .mode-settings > h3 {
-  font-size: 0.875rem;
-  color: var(--muted);
+  font-size: 0.9375rem;
+  color: var(--text-secondary);
   font-weight: 600;
-  margin: 0 0 12px;
-}
-.mode-settings > .input-help {
-  margin: 0 0 10px;
-}
-.mode-settings > .input-help:last-child {
-  margin-bottom: 0;
+  margin: 0 0 15px;
 }
