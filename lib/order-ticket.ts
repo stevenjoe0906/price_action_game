@@ -1,5 +1,10 @@
-import type { OrderType, Side } from "./engine";
-export const ORDER_TYPES: readonly OrderType[] = ["stop", "stop-limit", "market", "limit"];
+import { FEE, slip, type OrderType, type Side } from "./engine";
+export const ORDER_TYPES: readonly OrderType[] = [
+  "stop",
+  "stop-limit",
+  "market",
+  "limit",
+];
 export const DEFAULT_ORDER_TYPE: OrderType = "stop";
 export type ChartOrderType = Exclude<OrderType, "market">;
 export type ChartOrderChoice = {
@@ -40,3 +45,30 @@ export const orderTypeLabel = (type: OrderType) =>
     stop: "Stop market",
     "stop-limit": "Stop limit",
   })[type];
+
+/**
+ * Standalone order estimate at the stop loss, assuming no price gap.
+ * plannedEntry is the engine's sizing price (already slipped for market orders,
+ * the limit for stop-limit orders, and the trigger for stop-market orders).
+ * Quantity and the gross risk budget are intentionally unchanged.
+ */
+export function estimateOrderCosts(
+  side: Side,
+  type: OrderType,
+  plannedEntry: number,
+  stopLoss: number,
+  qty: number,
+): { fee: number; loss: number } | null {
+  const d = side === "long" ? 1 : -1;
+  if (
+    ![plannedEntry, stopLoss, qty].every(Number.isFinite) ||
+    Math.min(plannedEntry, stopLoss, qty) <= 0 ||
+    (plannedEntry - stopLoss) * d <= 0
+  )
+    return null;
+  const entry = type === "stop" ? slip(plannedEntry, side) : plannedEntry;
+  const exit = slip(stopLoss, side === "long" ? "short" : "long");
+  const fee = qty * (entry + exit) * FEE;
+  const loss = qty * (entry - exit) * d + fee;
+  return Number.isFinite(fee) && Number.isFinite(loss) ? { fee, loss } : null;
+}

@@ -84,7 +84,21 @@ test("restart requires confirmation, retains trade history and rejects storage/d
     const risk = doc.querySelector(".risk-box")!;
     assert.ok(risk.textContent?.includes("Est. TP/SL ratio"));
     assert.ok(risk.textContent?.includes("2:1"));
+    for (const label of ["Risk per trade", "Est. fee", "Est. loss at SL"]) {
+      const row = [...risk.querySelectorAll("div")].find(
+        (el) => el.querySelector("span")?.textContent === label,
+      )!;
+      assert.ok(row, `Missing ${label}`);
+      assert.ok(row.querySelector("strong.negative"), `${label} is not red`);
+      assert.match(row.querySelector("strong")!.textContent!, /\$[\d,.]+/);
+    }
+    const estimate = (label: string) =>
+      [...risk.querySelectorAll("div")]
+        .find((el) => el.querySelector("span")?.textContent === label)!
+        .querySelector("strong")!.textContent;
+    const originalFee = estimate("Est. fee");
     await click("Market");
+    assert.notEqual(estimate("Est. fee"), originalFee);
     await click("Open long position");
     assert.ok(doc.querySelector(".position-pnl"));
     await click("Restart game");

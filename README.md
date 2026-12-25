@@ -256,7 +256,9 @@ Historical loading shares parsed raw archives across timeframes and deduplicates
 
 ## Planned TP/SL ratios and restarting
 
-The order ticket shows estimated gross profit:loss below estimated margin, always with loss normalized to 1 (for example, `5:1`). Market entries use the estimated slipped fill; stop-limit entries use the limit price. Missing TP or invalid directional prices show `—`. These estimates exclude fees and exit slippage.
+The order ticket shows estimated gross profit:loss below estimated margin, always with loss normalized to 1 (for example, `5:1`). Market entries use the estimated slipped fill; stop-limit entries use the limit price. Missing TP or invalid directional prices show `—`. The gross ratio excludes fees and exit slippage. The order ticket also shows estimated entry + stop-loss exit fees and the total estimated loss at the stop (including fees and modeled slippage), assuming no price gap and standalone order execution. These are informational; quantity sizing and order/challenge rules are unchanged.
+
+An open position displays a read-only gray BREAKEVEN price line. It marks the estimated market/stop trigger level where closing the remaining position would make the entire trade net zero, accounting for fees already paid, realized P&L from partial closes, the final exit fee, and market-exit slippage. It updates as the position changes and disappears when it closes. Gaps can produce worse fills; the line does not submit or move a stop.
 
 Each trade retains its entry-plan ratio for Statistics and CSV exports. Additions use a quantity-weighted average of entry plans across that trade; changing or removing position protection does not rewrite the original plan. A combined trade has no defined ratio if an entry lacks a TP. This game shows the arithmetic mean of defined trade ratios, including the open position and excluding pending orders. Older records without this metadata show `—` and are excluded from averages.
 
