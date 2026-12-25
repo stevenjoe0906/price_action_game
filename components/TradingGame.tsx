@@ -336,12 +336,14 @@ export default function TradingGame() {
     | "rules"
     | "chart-help"
     | "restart"
+    | "give-up"
     | "clear-history"
     | null
   >(null);
   const [saved, setSaved] = useState<Summary[]>([]);
   const [historyMode, setHistoryMode] = useState<GameMode>("classic");
   const [clearing, setClearing] = useState(false);
+  const [discarding, setDiscarding] = useState(false);
   const [selected, setSelected] = useState<Summary | null>(null);
   const [error, setError] = useState("");
   const [toast, setToast] = useState("");
@@ -1030,6 +1032,50 @@ export default function TradingGame() {
   };
   const historyRecords = saved.filter((s) => modeOf(s) === historyMode);
   const stats = challengeStats(historyRecords);
+  const giveUpGame = async () => {
+    const current = gameRef.current;
+    if (
+      !current ||
+      current.status === "finished" ||
+      locked.current ||
+      capturing.current
+    )
+      return;
+    locked.current = true;
+    setDiscarding(true);
+    setPlaying(false);
+    stopHold();
+    try {
+      // Only delete screenshots belonging to this unsaved game.
+      const removed = await removeTradeScreenshots(
+        current.trades.flatMap((t) => (t.screenshotId ? [t.screenshotId] : [])),
+      );
+      // Do not finish or summarize: abandoning is not a recorded game outcome.
+      gameRef.current = null;
+      sessionRef.current = null;
+      buffer.current = [];
+      chartFillStart.current = 0;
+      chartTradeStart.current = 0;
+      summarySaved.current = false;
+      setGame(null);
+      setSession(null);
+      setCandles([]);
+      setTicket(false);
+      setActivityVisible(false);
+      setChartExpanded(false);
+      setSelected(null);
+      setError("");
+      setModal(null);
+      setToast(
+        removed
+          ? "Game discarded."
+          : "Game discarded, but browser storage could not remove some screenshots.",
+      );
+    } finally {
+      locked.current = false;
+      setDiscarding(false);
+    }
+  };
   const clearHistory = async () => {
     if (locked.current || capturing.current || clearing) return;
     locked.current = true;
@@ -1923,13 +1969,22 @@ export default function TradingGame() {
                   <Icon name="refresh" size={16} /> New game
                 </button>
               ) : (
-                <button
-                  className="finish-button sidebar-action restart-game"
-                  disabled={!game || loading || !!captureJob}
-                  onClick={() => setModal("restart")}
-                >
-                  <Icon name="refresh" size={16} /> Restart game
-                </button>
+                <>
+                  <button
+                    className="finish-button sidebar-action restart-game"
+                    disabled={!game || loading || !!captureJob || discarding}
+                    onClick={() => setModal("restart")}
+                  >
+                    <Icon name="refresh" size={16} /> Restart game
+                  </button>
+                  <button
+                    className="finish-button sidebar-action give-up-game"
+                    disabled={!game || loading || !!captureJob || discarding}
+                    onClick={() => setModal("give-up")}
+                  >
+                    <Icon name="close" size={16} /> Give up
+                  </button>
+                </>
               )}
             </div>
           </section>
@@ -1969,6 +2024,37 @@ export default function TradingGame() {
               }}
             >
               Save record & restart
+            </button>
+          </div>
+        </Modal>
+      )}
+      {modal === "give-up" && (
+        <Modal
+          title="Give up this game?"
+          close={() => {
+            if (!discarding) setModal(null);
+          }}
+        >
+          <p>
+            This game’s trades, orders and screenshots will be discarded, and
+            you’ll return to the start screen. Nothing from this game will be
+            saved to Statistics. Previously saved games will be preserved. This
+            cannot be undone.
+          </p>
+          <div className="restart-actions">
+            <button
+              className="secondary-button"
+              disabled={discarding}
+              onClick={() => setModal(null)}
+            >
+              Keep playing
+            </button>
+            <button
+              className="danger-button"
+              disabled={discarding}
+              onClick={() => void giveUpGame()}
+            >
+              {discarding ? "Discarding…" : "Discard game"}
             </button>
           </div>
         </Modal>

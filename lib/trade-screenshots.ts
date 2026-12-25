@@ -59,11 +59,14 @@ export async function readTradeScreenshot(id: string): Promise<Blob | null> {
     return null;
   }
 }
-/** Remove images belonging to saved games explicitly evicted from history. */
-export async function removeTradeScreenshots(ids: Iterable<string>) {
+/** Remove only the specified images, whether saved or from a discarded game. */
+export async function removeTradeScreenshots(
+  ids: Iterable<string>,
+): Promise<boolean> {
   const keys = [...new Set(ids)];
-  if (!keys.length) return;
+  if (!keys.length) return true;
   for (const id of keys) fallback.delete(id);
+  if (typeof indexedDB === "undefined") return true;
   try {
     const db = await openDatabase();
     try {
@@ -73,11 +76,12 @@ export async function removeTradeScreenshots(ids: Iterable<string>) {
         tx.oncomplete = () => resolve();
         tx.onerror = tx.onabort = () => reject(tx.error);
       });
+      return true;
     } finally {
       db.close();
     }
   } catch {
-    /* Optional storage. */
+    return false;
   }
 }
 

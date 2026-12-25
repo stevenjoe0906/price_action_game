@@ -2884,11 +2884,17 @@ select {
 }
 .game-actions {
   display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   padding: 20px 18px;
 }
 .game-actions > button {
-  width: 100%;
+  flex: 1 1 auto;
+  width: auto;
   min-height: 44px;
+}
+.game-actions > .give-up-game {
+  color: var(--red);
 }
 .left-panel.is-touch {
   display: flex;
