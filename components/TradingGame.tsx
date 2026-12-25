@@ -25,6 +25,7 @@ import { chartPrice } from "@/lib/chart-display";
 import ResizableChartPanels from "./ResizableChartPanels";
 import { useTouchLayout } from "@/lib/use-touch-layout";
 import PositionProtection from "./PositionProtection";
+import { createFillSound, hasNewFills } from "@/lib/fill-sound";
 import { createReplayTimer } from "@/lib/replay-timer";
 import {
   useCallback,
@@ -293,6 +294,7 @@ export default function TradingGame() {
   const gameRef = useRef<Game | null>(null);
   const [settings, setSettings] = useState<Settings>(defaults);
   const settingsRef = useRef(settings);
+  const fillSound = useRef<ReturnType<typeof createFillSound> | null>(null);
   settingsRef.current = settings;
   const [candles, setCandles] = useState<Candle[]>([]);
   const [session, setSession] = useState<MarketSession | null>(null);
@@ -399,8 +401,10 @@ export default function TradingGame() {
     const ids = g.trades
       .slice(previousCount)
       .flatMap((t) => (t.screenshotId ? [t.screenshotId] : []));
+    const filled = hasNewFills(gameRef.current, g);
     gameRef.current = g;
     setGame(g);
+    if (filled && settingsRef.current.fillSound) fillSound.current?.play();
     if (g.notice) setToast(g.notice);
     if (g.status !== "active") {
       setPlaying(false);
@@ -463,6 +467,20 @@ export default function TradingGame() {
     const summaries = loadSummaries();
     setSaved(summaries);
   }, []);
+  useEffect(() => {
+    if (!settings.fillSound) return;
+    const player = createFillSound();
+    fillSound.current = player;
+    const unlock = () => player.unlock();
+    const events = ["pointerdown", "pointerup", "click", "keydown"] as const;
+    for (const event of events) window.addEventListener(event, unlock, true);
+    return () => {
+      for (const event of events)
+        window.removeEventListener(event, unlock, true);
+      fillSound.current = null;
+      player.dispose();
+    };
+  }, [settings.fillSound]);
   useEffect(() => {
     document.documentElement.style.fontSize = `${16 * DISPLAY_SIZES[settings.displaySize]}px`;
   }, [settings.displaySize]);
@@ -2125,6 +2143,21 @@ export default function TradingGame() {
                   }
                 </option>
               ))}
+            </select>
+          </label>
+          <label className="field-label">
+            Order fill sound <span>Entry and exit executions</span>
+            <select
+              value={draft.fillSound ? "on" : "off"}
+              onChange={(event) =>
+                setDraft((d) => ({
+                  ...d,
+                  fillSound: event.target.value === "on",
+                }))
+              }
+            >
+              <option value="on">On</option>
+              <option value="off">Off</option>
             </select>
           </label>
           <label className="field-label">

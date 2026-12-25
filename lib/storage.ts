@@ -34,6 +34,7 @@ export type Settings = {
   interval: Interval;
   displaySize: DisplaySize;
   theme: Theme;
+  fillSound: boolean;
 };
 type LegacyTurn = {
   number: number;
@@ -69,6 +70,7 @@ export const defaults: Settings = {
   interval: "5m",
   displaySize: "comfortable",
   theme: "dark",
+  fillSound: true,
 };
 export function loadSettings(): Settings {
   try {
@@ -99,6 +101,8 @@ export function loadSettings(): Settings {
       interval: s.interval,
       theme:
         s.theme === "light" || s.theme === "dark" ? s.theme : defaults.theme,
+      fillSound:
+        typeof s.fillSound === "boolean" ? s.fillSound : defaults.fillSound,
       displaySize: Object.hasOwn(DISPLAY_SIZES, s.displaySize)
         ? s.displaySize
         : defaults.displaySize,
