@@ -60,6 +60,27 @@ test("restart requires confirmation, retains trade history and rejects storage/d
     });
   const stored = () =>
     JSON.parse(localStorage.getItem("pa-summaries") ?? "[]") as Summary[];
+  const assertTradeFees = (trades: Summary["trades"]) => {
+    const table = doc.querySelector(".summary-table table")!;
+    const index = [...table.querySelectorAll("th")].findIndex(
+      (column) => column.textContent === "Fees",
+    );
+    assert.ok(index >= 0, "Review table includes per-trade fees");
+    const rows = [...table.querySelectorAll("tbody tr")];
+    assert.equal(rows.length, trades.length);
+    for (const [i, trade] of trades.entries()) {
+      const cell = rows[i].children[index];
+      assert.equal(
+        cell.textContent,
+        `$${trade.fees.toLocaleString("en-US", {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+        })}`,
+      );
+      assert.ok(cell.classList.contains("negative"));
+      assert.ok(trade.fees > 0);
+    }
+  };
   try {
     await act(async () => root.render(createElement(TradingGame)));
     await act(async () =>
@@ -150,6 +171,10 @@ test("restart requires confirmation, retains trade history and rejects storage/d
       doc.querySelector('[role="dialog"]')?.textContent?.includes("Restarted"),
     );
     await act(async () =>
+      doc.querySelector<HTMLButtonElement>(".history-list > button")!.click(),
+    );
+    assertTradeFees(archive.trades);
+    await act(async () =>
       doc
         .querySelector<HTMLButtonElement>('[aria-label="Close dialog"]')!
         .click(),
@@ -169,6 +194,13 @@ test("restart requires confirmation, retains trade history and rejects storage/d
     );
     assert.ok(
       stored()[0].trades.every((trade) => trade.source?.symbol === "SPYUSDT"),
+    );
+    assertTradeFees(stored()[0].trades);
+    assert.ok(
+      Math.abs(
+        stored()[0].fees -
+          stored()[0].trades.reduce((sum, trade) => sum + trade.fees, 0),
+      ) < 1e-8,
     );
     await act(async () =>
       doc

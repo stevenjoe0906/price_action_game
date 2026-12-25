@@ -2836,6 +2836,7 @@ function SummaryView({
                   <th>Entry</th>
                   <th>Final exit</th>
                   <th>Planned TP/SL</th>
+                  <th title="Actual fees for all entry and exit fills">Fees</th>
                   <th>Net P&L</th>
                   <th>Exit reason</th>
                   <th>Chart</th>
@@ -2850,6 +2851,9 @@ function SummaryView({
                     <td>{price(t.entry)}</td>
                     <td>{price(t.exit)}</td>
                     <td>{formatRatio(t.plannedRatio)}</td>
+                    <td className="negative">
+                      {Number.isFinite(t.fees) ? `$${money(t.fees)}` : "—"}
+                    </td>
                     <td className={tone(t.net)}>{signed(t.net)}</td>
                     <td>{t.reason}</td>
                     <td>

@@ -534,3 +534,27 @@ test("custom Classic trade limits persist across charts and finish exactly at 5 
     );
   assert.equal(tradeLimitOf({}), 30);
 });
+
+test("each completed trade records exactly the fees from its entries, additions and partial exits", () => {
+  let g = createGame(100, 1);
+  const input = { ...order, risk: 0.1, tp: null };
+  for (let i = 0; i < 2; i++) {
+    const start = g.fills.length;
+    g = submitOrder(g, input);
+    g = submitOrder(g, input);
+    g = closePosition(g, 0.25);
+    g = closePosition(g);
+    const fills = g.fills.slice(start);
+    assert.equal(fills.length, 4);
+    const trade = g.trades.at(-1)!;
+    approx(
+      trade.fees,
+      fills.reduce((sum, fill) => sum + fill.fee, 0),
+    );
+    approx(trade.net, trade.gross - trade.fees);
+  }
+  approx(
+    g.fees,
+    g.trades.reduce((sum, trade) => sum + trade.fees, 0),
+  );
+});

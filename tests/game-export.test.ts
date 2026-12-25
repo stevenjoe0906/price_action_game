@@ -237,3 +237,9 @@ test("Classic CSV and card use the captured trade target and legacy records reta
   assert.match(summaryCardSvg(custom), /1 \/ 12/);
   assert.match(summaryCardSvg(summary), /1 \/ 30/);
 });
+
+test("trade CSV retains the actual fee and the net result independently", () => {
+  const [header, record] = rows(tradesCsv(summary));
+  assert.equal(record[header.indexOf("fees_usdt")], String(trade.fees));
+  assert.equal(record[header.indexOf("net_pnl_usdt")], String(trade.net));
+});
