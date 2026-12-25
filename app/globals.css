@@ -3477,6 +3477,6 @@ select {
 .mode-settings > h3 {
   font-size: 0.9375rem;
   color: var(--text-secondary);
-  font-weight: 600;
+  font-weight: 400;
   margin: 0 0 15px;
 }
