@@ -85,6 +85,7 @@ import {
   type Summary,
 } from "@/lib/storage";
 import {
+  estimateOrderCosts,
   orderDraft,
   orderTypeLabel,
   ORDER_TYPES,
@@ -984,6 +985,13 @@ export default function TradingGame() {
       ? (balance * settings.risk) / 100 / stopDistance
       : 0;
   const riskAmount = (balance * settings.risk) / 100;
+  const orderCosts = estimateOrderCosts(
+    side,
+    orderType,
+    plannedEntry,
+    +sl,
+    qty,
+  );
   const openSettings = () => {
     setDraft(settings);
     setDraftStartingBalance(String(settings.startingBalance));
@@ -1515,7 +1523,7 @@ export default function TradingGame() {
                             </td>
                             <td>{price(f.price)}</td>
                             <td>{f.qty.toFixed(3)}</td>
-                            <td>{money(f.fee)}</td>
+                            <td className="negative">{money(f.fee)}</td>
                             <td className="muted">#{game.fills.length - i}</td>
                           </tr>
                         ))}
@@ -1675,8 +1683,9 @@ export default function TradingGame() {
                 <div className="risk-box">
                   <div>
                     <span>Risk per trade</span>
-                    <strong>
-                      {settings.risk}% <small>/ ${money(riskAmount)}</small>
+                    <strong className="negative">
+                      {settings.risk}%{" "}
+                      <small className="negative">/ ${money(riskAmount)}</small>
                     </strong>
                   </div>
                   <div>
@@ -1689,6 +1698,18 @@ export default function TradingGame() {
                   <div>
                     <span>Est. margin</span>
                     <strong>${money((qty * plannedEntry) / leverage)}</strong>
+                  </div>
+                  <div title="Estimated entry and stop-loss exit fees for this order, assuming no price gap">
+                    <span>Est. fee</span>
+                    <strong className="negative">
+                      {orderCosts ? `$${money(orderCosts.fee)}` : "—"}
+                    </strong>
+                  </div>
+                  <div title="Estimated total loss at the stop, including both fees and modeled slippage; actual fills can differ">
+                    <span>Est. loss at SL</span>
+                    <strong className="negative">
+                      {orderCosts ? `−$${money(orderCosts.loss)}` : "—"}
+                    </strong>
                   </div>
                   <div title="Planned gross profit : loss, before fees and exit slippage">
                     <span>Est. TP/SL ratio</span>
@@ -1860,7 +1881,11 @@ export default function TradingGame() {
               }
             />
             <Detail label="Trades" value={String(closed.length)} />
-            <Detail label="Fees" value={`$${money(game?.fees ?? 0)}`} />
+            <Detail
+              label="Fees"
+              value={`$${money(game?.fees ?? 0)}`}
+              className="negative"
+            />
             <Detail
               label="Avg. TP/SL ratio"
               value={formatRatio(
@@ -2596,7 +2621,11 @@ function SummaryView({
           label="Avg. TP/SL ratio"
           value={formatRatio(averageRatio(s.trades))}
         />
-        <Detail label="Total fees" value={`$${money(s.fees)}`} />
+        <Detail
+          label="Total fees"
+          value={`$${money(s.fees)}`}
+          className="negative"
+        />
         <Detail
           label="Trade-close drawdown"
           value={`${drawdown.toFixed(2)}%`}

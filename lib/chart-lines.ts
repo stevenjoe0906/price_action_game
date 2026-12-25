@@ -1,4 +1,4 @@
-import type { Game } from "./engine";
+import { breakevenPrice, type Game } from "./engine";
 import { orderTypeLabel } from "./order-ticket";
 
 export type ChartLine = {
@@ -13,7 +13,13 @@ export type ChartLine = {
 
 export function workingChartLines(
   game: Game | null,
-  palette: { neutral: string; up: string; down: string; accent: string },
+  palette: {
+    neutral: string;
+    up: string;
+    down: string;
+    accent: string;
+    breakeven: string;
+  },
 ): ChartLine[] {
   if (!game) return [];
   const lines: ChartLine[] = [];
@@ -30,6 +36,14 @@ export function workingChartLines(
         ? (["tp", "sl"] as const).filter((kind) => p[kind] === null)
         : [],
     });
+    const breakeven = breakevenPrice(p);
+    if (breakeven !== null)
+      lines.push({
+        id: "position-breakeven",
+        title: `BREAKEVEN ${qty}`,
+        price: breakeven,
+        color: palette.breakeven,
+      });
     if (p.sl !== null)
       lines.push({
         id: "position-sl",

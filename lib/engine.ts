@@ -140,6 +140,22 @@ export const orderNotionalPrice = (
 ) => (order.type === "stop-limit" ? order.limit! : order.entry);
 export const slip = (price: number, side: Side) =>
   price * (1 + direction(side) * SLIPPAGE);
+/** Chart/trigger price at which closing the remainder at market would make
+ * the entire position cycle net zero, including paid fees, partial closes,
+ * the final exit fee and adverse market-exit slippage (assuming no gap).
+ */
+export function breakevenPrice(p: Position): number | null {
+  if (
+    ![p.qty, p.entry, p.gross, p.fees].every(Number.isFinite) ||
+    p.qty <= 0 ||
+    p.entry <= 0
+  )
+    return null;
+  const d = direction(p.side);
+  const fill = (d * p.entry + (p.fees - p.gross) / p.qty) / (d - FEE);
+  const mark = fill / (1 - d * SLIPPAGE);
+  return Number.isFinite(mark) && mark > 0 ? mark : null;
+}
 export function createGame(
   last: number,
   time: number,
