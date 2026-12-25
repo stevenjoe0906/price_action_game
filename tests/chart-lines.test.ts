@@ -1,6 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { workingChartLines } from "../lib/chart-lines";
+import {
+  orderLineWidth,
+  workingChartLines,
+  type ChartLine,
+} from "../lib/chart-lines";
+import { createLineDrag } from "../lib/line-drag";
 import {
   createGame,
   submitOrder,
@@ -82,4 +87,62 @@ test("a position has one average-entry line; its removable protection follows th
     undefined,
   );
   assert.deepEqual(workingChartLines(null, palette), []);
+});
+
+test("only the order line being dragged is thicker; release and cancel restore it", () => {
+  const lines: ChartLine[] = [
+    {
+      id: "draft-entry",
+      draggable: true,
+      price: 100,
+      title: "ENTRY",
+      color: "blue",
+    },
+    {
+      id: "draft-sl",
+      draggable: true,
+      price: 98,
+      title: "ORDER SL",
+      color: "red",
+    },
+    {
+      id: "draft-tp",
+      draggable: true,
+      price: 104,
+      title: "ORDER TP",
+      color: "green",
+    },
+    ...workingChartLines(submitOrder(createGame(100, 1), input), palette),
+  ];
+  const drag = createLineDrag({
+    toPrice: (y) => 200 - y,
+    start: () => {},
+    preview: () => {},
+    commit: () => {},
+    finish: () => {},
+  });
+  const widths = () =>
+    lines.map((line) => orderLineWidth(line, drag.active?.id));
+  const normal = lines.map(() => 1);
+  assert.deepEqual(widths(), normal);
+  for (const id of [
+    "draft-entry",
+    "draft-sl",
+    "draft-tp",
+    "position-sl",
+    "position-tp",
+  ]) {
+    const line = lines.find((line) => line.id === id)!;
+    for (const cancel of [false, true]) {
+      drag.begin(id, line.price, 200 - line.price, 200 - line.price);
+      const highlighted = lines.map((line) => (line.id === id ? 3 : 1));
+      assert.deepEqual(widths(), highlighted);
+      drag.move(200 - line.price + 5);
+      assert.deepEqual(widths(), highlighted);
+      drag.end(cancel);
+      assert.deepEqual(widths(), normal);
+    }
+  }
+  for (const line of lines.filter((line) => !line.draggable))
+    assert.equal(orderLineWidth(line, line.id), 1);
 });

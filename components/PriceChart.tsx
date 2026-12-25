@@ -42,7 +42,7 @@ import type { Side } from "@/lib/engine";
 import { CHART_THEMES, type Theme } from "@/lib/theme";
 import type { Candle, Fill } from "@/lib/engine";
 import { createLineDrag, type LinePreview } from "@/lib/line-drag";
-import type { ChartLine } from "@/lib/chart-lines";
+import { orderLineWidth, type ChartLine } from "@/lib/chart-lines";
 export type { ChartLine } from "@/lib/chart-lines";
 type Props = {
   candles: Candle[];
@@ -425,7 +425,7 @@ export default function PriceChart({
             ? drag.current.active.price
             : line.price,
         color: line.color,
-        lineWidth: 1 as const,
+        lineWidth: orderLineWidth(line, dragging?.id),
         lineStyle: LineStyle.Dashed,
         axisLabelVisible: true,
         title: line.cancelLabel || line.addProtection?.length ? "" : line.title,
