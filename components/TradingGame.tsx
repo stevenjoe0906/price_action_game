@@ -2120,30 +2120,28 @@ export default function TradingGame() {
             value={modeOf(draft)}
             onChange={(mode) => setDraft((d) => ({ ...d, mode }))}
           />
-          <div className="settings-balance">
-            <label className="field-label" htmlFor="starting-balance">
-              Starting balance <span>USDT · Next game</span>
-              <input
-                id="starting-balance"
-                type="number"
-                inputMode="numeric"
-                min={MIN_STARTING_BALANCE}
-                max={MAX_STARTING_BALANCE}
-                step="1"
-                value={draftStartingBalance}
-                onInput={(event) =>
-                  setDraftStartingBalance(event.currentTarget.value)
-                }
-                aria-invalid={!draftBalanceValid}
-                aria-describedby="starting-balance-help"
-              />
-            </label>
-            <p id="starting-balance-help">
-              {draftBalanceValid
-                ? "Whole numbers from 10 to 100,000 USDT. Changes apply to your next game, including a restart; your current game keeps its original balance."
-                : "Enter a whole number from 10 to 100,000 USDT."}
-            </p>
-          </div>
+          <label className="field-label" htmlFor="starting-balance">
+            Starting balance <span>USDT · Next game</span>
+            <input
+              id="starting-balance"
+              type="number"
+              inputMode="numeric"
+              min={MIN_STARTING_BALANCE}
+              max={MAX_STARTING_BALANCE}
+              step="1"
+              value={draftStartingBalance}
+              onInput={(event) =>
+                setDraftStartingBalance(event.currentTarget.value)
+              }
+              aria-invalid={!draftBalanceValid}
+              aria-describedby="starting-balance-help"
+            />
+          </label>
+          <p id="starting-balance-help" className="input-help">
+            {draftBalanceValid
+              ? "Whole numbers from 10 to 100,000 USDT. Changes apply to your next game, including a restart; your current game keeps its original balance."
+              : "Enter a whole number from 10 to 100,000 USDT."}
+          </p>
           <label className="field-label">
             Risk per trade <span>% of account balance</span>
             <input

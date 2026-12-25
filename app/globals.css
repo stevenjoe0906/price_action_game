@@ -1191,32 +1191,6 @@ th:last-child {
   margin: -5px -5px 0 0;
   flex-shrink: 0;
 }
-.settings-balance {
-  background: color-mix(in srgb, var(--accent) 2.75%, transparent);
-  border: 1px solid color-mix(in srgb, var(--accent) 12.55%, transparent);
-  padding: 17px;
-  border-radius: 5px;
-  margin-bottom: 23px;
-}
-.settings-balance > span {
-  display: block;
-  font-size: 0.875rem;
-  color: var(--muted);
-  margin-bottom: 11px;
-}
-.settings-balance strong {
-  font: 1.625rem var(--mono);
-}
-.settings-balance small {
-  font-size: 0.875rem;
-  color: var(--muted);
-}
-.settings-balance p {
-  color: var(--muted);
-  font-size: 0.875rem;
-  margin-top: 10px;
-  line-height: 1.7;
-}
 .field-label {
   display: flex;
   flex-wrap: wrap;
