@@ -103,6 +103,12 @@ test("giving up discards current trades, screenshots, position and orders withou
     [...doc.querySelectorAll(".game-status > .detail")].find(
       (r) => r.firstElementChild?.textContent === label,
     )?.lastElementChild?.textContent;
+  const gameActions = ["Start trading", "Restart game", "Give up"];
+  const assertGameActions = (disabled: boolean) => {
+    for (const label of gameActions) {
+      assert.equal(button(label).disabled, disabled, label);
+    }
+  };
   const openMarket = async () => {
     await click("Start trading");
     await click("Market");
@@ -115,9 +121,41 @@ test("giving up discards current trades, screenshots, position and orders withou
       ["Classic", "$10,000.00"],
       ["Challenge", "$10,000.00"],
     ] as const) {
-      assert.ok(button("Give up").disabled);
-      await click(mode, doc.querySelector(".empty-chart")!);
+      assert.equal(row("Status"), "Not started");
+      assertGameActions(true);
+      for (const label of gameActions) await click(label);
+      assert.equal(doc.querySelector("[role=dialog]"), null);
+      assert.equal(doc.querySelector(".order-tabs"), null);
+      assert.equal(row("Status"), "Not started");
+      const start = doc.querySelector(".empty-chart")!;
+      const choices = [
+        ...start.querySelectorAll<HTMLInputElement>('input[name="start-mode"]'),
+      ];
+      assert.equal(choices.length, 2);
+      assert.equal(choices.filter((input) => input.checked).length, 1);
+      assert.equal(
+        start.querySelector(".empty-illustration, .eyebrow, .empty-notes"),
+        null,
+      );
+      assert.match(start.textContent!, /Complete 30 trades/);
+      assert.match(
+        start.textContent!,
+        /10% profit target before hitting the 3% drawdown limit/,
+      );
+      const choice = choices.find(
+        (input) => input.value === mode.toLowerCase(),
+      )!;
+      assert.ok(choice);
+      await act(async () => choice.closest("label")!.click());
+      assert.deepEqual(
+        choices.filter((input) => input.checked).map((input) => input.value),
+        [mode.toLowerCase()],
+      );
       await click("Start a new game");
+      assertGameActions(false);
+      assert.ok(
+        doc.querySelector(".game-status h2")?.textContent?.includes(mode),
+      );
       assert.equal(
         button("Give up").parentElement,
         button("Restart game").parentElement,
@@ -151,6 +189,7 @@ test("giving up discards current trades, screenshots, position and orders withou
       await click("Discard game");
       assert.ok(doc.querySelector(".empty-chart"));
       assert.equal(row("Status"), "Not started");
+      assertGameActions(true);
       assert.equal(row("Trades"), "0");
       assert.equal(row("Balance"), balance);
       assert.equal(doc.querySelector(".position-pnl"), null);
@@ -175,6 +214,7 @@ test("giving up discards current trades, screenshots, position and orders withou
       );
     }
     await click("Start a new game");
+    assertGameActions(false);
     assert.equal(row("Trades"), "0");
     assert.equal(row("Balance"), "$10,000.00");
     assert.equal(localStorage.getItem("pa-summaries"), savedJson);

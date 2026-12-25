@@ -101,7 +101,9 @@ test("Challenge settings synchronize both units, lock active rules, stop replay 
   const tick = async () => act(async () => t.mock.timers.tick(1000));
   try {
     await act(async () => root.render(createElement(TradingGame)));
-    await click("Challenge", doc.querySelector(".empty-chart")!);
+    await act(async () =>
+      input('input[name="start-mode"][value="challenge"]').click(),
+    );
     assert.equal(row("Balance"), "$5,000.00");
     await openSettings();
     assert.equal(input("#starting-balance").value, "5000");
@@ -109,10 +111,15 @@ test("Challenge settings synchronize both units, lock active rules, stop replay 
     assert.equal(input(field("Max drawdown", "USDT")).value, "150");
     assert.equal(input(field("Target profit", "%")).value, "10");
     assert.equal(input(field("Target profit", "USDT")).value, "500");
-    const modeSettings = dialog().querySelector(".mode-settings")!;
-    assert.equal(
-      dialog().querySelector(".mode-picker")?.nextElementSibling,
-      modeSettings,
+    const modeSettings = dialog().querySelector(
+      '[aria-labelledby="challenge-settings-title"]',
+    )!;
+    assert.equal(modeSettings.parentElement, dialog());
+    assert.equal(dialog().querySelector(".mode-picker"), null);
+    assert.ok(
+      dialog().querySelector(
+        '[aria-labelledby="classic-settings-title"] #trade-count',
+      ),
     );
     const threshold = (label: string) =>
       input(field(label, "%"))
