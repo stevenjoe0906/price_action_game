@@ -101,7 +101,9 @@ test("Challenge settings synchronize both units, lock active rules, stop replay 
   const tick = async () => act(async () => t.mock.timers.tick(1000));
   try {
     await act(async () => root.render(createElement(TradingGame)));
-    await click("Challenge", doc.querySelector(".empty-chart")!);
+    await act(async () =>
+      input('input[name="start-mode"][value="challenge"]').click(),
+    );
     assert.equal(row("Balance"), "$5,000.00");
     await openSettings();
     assert.equal(input("#starting-balance").value, "5000");

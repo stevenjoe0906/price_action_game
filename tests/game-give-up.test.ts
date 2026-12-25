@@ -127,9 +127,35 @@ test("giving up discards current trades, screenshots, position and orders withou
       assert.equal(doc.querySelector("[role=dialog]"), null);
       assert.equal(doc.querySelector(".order-tabs"), null);
       assert.equal(row("Status"), "Not started");
-      await click(mode, doc.querySelector(".empty-chart")!);
+      const start = doc.querySelector(".empty-chart")!;
+      const choices = [
+        ...start.querySelectorAll<HTMLInputElement>('input[name="start-mode"]'),
+      ];
+      assert.equal(choices.length, 2);
+      assert.equal(choices.filter((input) => input.checked).length, 1);
+      assert.equal(
+        start.querySelector(".empty-illustration, .eyebrow, .empty-notes"),
+        null,
+      );
+      assert.match(start.textContent!, /Complete 30 trades/);
+      assert.match(
+        start.textContent!,
+        /10% profit target before hitting the 3% drawdown limit/,
+      );
+      const choice = choices.find(
+        (input) => input.value === mode.toLowerCase(),
+      )!;
+      assert.ok(choice);
+      await act(async () => choice.closest("label")!.click());
+      assert.deepEqual(
+        choices.filter((input) => input.checked).map((input) => input.value),
+        [mode.toLowerCase()],
+      );
       await click("Start a new game");
       assertGameActions(false);
+      assert.ok(
+        doc.querySelector(".game-status h2")?.textContent?.includes(mode),
+      );
       assert.equal(
         button("Give up").parentElement,
         button("Restart game").parentElement,

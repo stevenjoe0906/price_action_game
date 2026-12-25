@@ -1348,47 +1348,8 @@ export default function TradingGame() {
               />
             ) : (
               <div className="empty-chart">
-                <div className="empty-illustration">
-                  <svg viewBox="0 0 220 100" fill="none" aria-hidden="true">
-                    <path
-                      d="M0 76h220M0 35h220"
-                      stroke="#283232"
-                      strokeDasharray="4 5"
-                    />
-                    {[
-                      [30, 45, 70],
-                      [60, 31, 60],
-                      [90, 42, 68],
-                      [120, 24, 54],
-                      [150, 15, 42],
-                      [180, 21, 45],
-                    ].map(([x, y, end], i) => (
-                      <g
-                        key={x}
-                        stroke={i === 2 || i === 5 ? "#a16a6a" : "#82b991"}
-                      >
-                        <path d={`M${x} ${y - 11}v${end - y + 22}`} />
-                        <rect
-                          x={x - 6}
-                          y={y}
-                          width="12"
-                          height={end - y}
-                          rx="1"
-                          fill={i === 2 || i === 5 ? "#34292a" : "#253b30"}
-                        />
-                      </g>
-                    ))}
-                  </svg>
-                </div>
-                <div className="eyebrow">LESS NOISE. MORE INSTINCT.</div>
-                <h2>Your next session starts here.</h2>
-                <p>
-                  A random moment in market history.
-                  <br />
-                  No dates. No familiar prices. Just price action.
-                </p>
-                <ModePicker
-                  value={modeOf(settings)}
+                <StartModePicker
+                  settings={settings}
                   onChange={selectNextMode}
                   disabled={loading}
                 />
@@ -1405,17 +1366,6 @@ export default function TradingGame() {
                   {loading ? loadMessage : "Start a new game"}
                   {!loading && <Icon name="arrow" />}
                 </button>
-                <div className="empty-notes">
-                  <span>
-                    ${money(settings.startingBalance)} starting balance
-                  </span>
-                  <span>
-                    {modeOf(settings) === "challenge"
-                      ? `Max loss ${settings.challenge.maxDrawdownPercent}% · Target ${settings.challenge.targetProfitPercent}%`
-                      : `${settings.tradeLimit} trades`}
-                  </span>
-                  <span>100% simulated</span>
-                </div>
               </div>
             )}
             {loading && candles.length > 0 && (
@@ -2880,6 +2830,53 @@ function GameProgress({
         {game ? String(game.trades.length).padStart(2, "0") : "—"}{" "}
         <span>{challenge ? " trades" : `/ ${limit}`}</span>
       </strong>
+    </div>
+  );
+}
+
+function StartModePicker({
+  settings,
+  onChange,
+  disabled,
+}: {
+  settings: Settings;
+  onChange: (mode: GameMode) => void;
+  disabled: boolean;
+}) {
+  const descriptions: Record<GameMode, string> = {
+    classic: `Complete ${settings.tradeLimit} trades and review your results.`,
+    challenge: `Reach the ${settings.challenge.targetProfitPercent}% profit target before hitting the ${settings.challenge.maxDrawdownPercent}% drawdown limit.`,
+  };
+  return (
+    <div
+      className="start-mode-options"
+      role="radiogroup"
+      aria-label="Game mode"
+    >
+      {(["classic", "challenge"] as const).map((mode) => (
+        <label className="start-mode-option" key={mode}>
+          <input
+            type="radio"
+            name="start-mode"
+            value={mode}
+            checked={modeOf(settings) === mode}
+            disabled={disabled}
+            onChange={() => onChange(mode)}
+            aria-labelledby={`start-mode-${mode}-name`}
+            aria-describedby={`start-mode-${mode}-description`}
+          />
+          <span>
+            <span id={`start-mode-${mode}-name`}>{modeName(mode)}</span>
+            <span
+              className="start-mode-description"
+              id={`start-mode-${mode}-description`}
+            >
+              {" — "}
+              {descriptions[mode]}
+            </span>
+          </span>
+        </label>
+      ))}
     </div>
   );
 }

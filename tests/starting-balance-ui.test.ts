@@ -195,7 +195,13 @@ test("saved balance changes affect new games and restarts without changing curre
     assert.equal(balance(), "$6,000.00");
     await click("Give up");
     await click("Discard game");
-    await click("Classic");
+    assert.match(
+      doc.querySelector(".empty-chart")!.textContent!,
+      /Complete 100 trades/,
+    );
+    await act(async () =>
+      field('input[name="start-mode"][value="classic"]').click(),
+    );
     await click("Start a new game");
     assert.equal(
       doc.querySelector(".game-progress")?.textContent?.trim(),
