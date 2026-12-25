@@ -67,7 +67,7 @@ test("restart requires confirmation, retains trade history and rejects storage/d
     );
     assert.equal(
       doc.querySelector("[role=dialog] h2")?.textContent,
-      "Your practice, your rules.",
+      "Settings",
     );
     await act(async () =>
       doc

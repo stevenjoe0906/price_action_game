@@ -2108,11 +2108,12 @@ export default function TradingGame() {
       )}
       {modal === "settings" && (
         <Modal
-          title="Your practice, your rules."
-          subtitle="Settings are saved on this browser."
+          title="Settings"
+          subtitle={
+            "Active games are not saved. Refreshing starts a fresh session.\n0.01% market slippage. No funding"
+          }
           close={() => setModal(null)}
         >
-          <h3 className="settings-section-title">Common settings</h3>
           <label className="field-label">
             Mode <span>Next game</span>
           </label>
@@ -2357,13 +2358,6 @@ export default function TradingGame() {
           >
             Save settings <Icon name="check" size={17} />
           </button>
-          <p className="modal-note">
-            Active games are not saved. Refreshing starts a fresh session.
-          </p>
-          <p className="modal-note settings-execution">
-            Execution model: Simulated execution · 0.01% market slippage · No
-            funding
-          </p>
         </Modal>
       )}
       {modal === "clear-history" && (

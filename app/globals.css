@@ -1182,6 +1182,7 @@ th:last-child {
   line-height: 1.25;
 }
 .modal-heading p {
+  white-space: pre-line;
   margin-top: 9px;
   line-height: 1.6;
   font-size: 0.9375rem;
@@ -2358,9 +2359,6 @@ select {
   color: var(--muted);
   white-space: nowrap;
 }
-.settings-execution {
-  margin-top: 6px;
-}
 .left-panel .chart-panel.is-expanded,
 .has-session .left-panel .chart-panel.is-expanded {
   height: auto;
@@ -3478,13 +3476,7 @@ select {
   margin: 12px 0;
 }
 
-/* Organize shared and mode-specific preferences without duplicating fields. */
-.settings-section-title {
-  color: var(--text);
-  font-size: 1rem;
-  font-weight: 600;
-  margin: 20px 0 8px;
-}
+/* Mode-specific preferences sit directly below the mode selector. */
 .mode-settings {
   border: 1px solid var(--border);
   border-radius: 5px;
