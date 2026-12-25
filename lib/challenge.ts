@@ -1,10 +1,10 @@
 export type GameMode = "classic" | "challenge";
 export type ChallengeOutcome = "passed" | "failed" | "abandoned";
-export type ChallengeConfig = {
-  startingBalance: number;
+export type ChallengeRules = {
   maxDrawdownPercent: number;
   targetProfitPercent: number;
 };
+export type ChallengeConfig = ChallengeRules & { startingBalance: number };
 
 export const DEFAULT_CHALLENGE: ChallengeConfig = {
   startingBalance: 5000,

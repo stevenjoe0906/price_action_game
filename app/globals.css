@@ -3507,3 +3507,15 @@ select {
   justify-content: space-between;
   margin: 12px 0;
 }
+
+/* Organize shared and mode-specific preferences without duplicating fields. */
+.settings-section-title {
+  color: var(--text);
+  font-size: 1rem;
+  font-weight: 600;
+  margin: 20px 0 8px;
+}
+.settings-section-title.mode-specific {
+  border-top: 1px solid var(--border);
+  padding-top: 18px;
+}

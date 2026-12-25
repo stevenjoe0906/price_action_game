@@ -13,6 +13,7 @@ import {
   refreshChart,
   canRefreshChart,
   TRADES_PER_GAME,
+  tradeLimitOf,
   SLIPPAGE,
   submitOrder,
   type Candle,
@@ -505,4 +506,31 @@ test("long and short additions replace protection for the full position at its w
     assert.equal(done.trades[0].reason, "Take profit");
     approx(done.fills.at(-1)!.qty, rest);
   }
+});
+
+test("custom Classic trade limits persist across charts and finish exactly at 5 or 100 closed trades", () => {
+  for (const limit of [5, 100]) {
+    let g = createGame(100, 1, 10000, undefined, undefined, limit);
+    for (let i = 0; i < limit; i++) {
+      g = submitOrder(g, { ...order, risk: 0.1 });
+      g = closePosition(g, 0.5);
+      assert.equal(g.trades.length, i);
+      g = closePosition(g);
+      assert.equal(g.trades.length, i + 1);
+      assert.equal(tradeLimitOf(g), limit);
+      if (i < limit - 1) {
+        assert.equal(g.status, "active");
+        g = refreshChart(g, 100, i + 2);
+      }
+    }
+    assert.equal(g.status, "finished");
+    assert.equal(g.notice, `${limit} trades completed. Your game has ended.`);
+    assert.throws(() => submitOrder(g, order));
+  }
+  for (const limit of [4, 5.5, 101, NaN])
+    assert.throws(
+      () => createGame(100, 1, 10000, undefined, undefined, limit),
+      /Trade count/,
+    );
+  assert.equal(tradeLimitOf({}), 30);
 });

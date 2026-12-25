@@ -4,7 +4,7 @@ import { JSDOM } from "jsdom";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import TradingGame from "../components/TradingGame";
-import { summarize, type Summary } from "../lib/storage";
+import { defaults, summarize, type Summary } from "../lib/storage";
 import { createGame } from "../lib/engine";
 
 test("Challenge settings synchronize both units, lock active rules, stop replay and separate/clear journal data", async (t) => {
@@ -47,6 +47,10 @@ test("Challenge settings synchronize both units, lock active rules, stop replay 
       writable: true,
     });
   }
+  localStorage.setItem(
+    "pa-settings",
+    JSON.stringify({ ...defaults, startingBalance: 5000 }),
+  );
   localStorage.setItem(
     "pa-summaries",
     JSON.stringify([

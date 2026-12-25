@@ -26,6 +26,7 @@ import {
 import {
   summarize,
   loadSettings,
+  challengeConfigOf,
   saveSettings,
   defaults,
   upgradeSummary,
@@ -182,8 +183,9 @@ test("partial realized profit passing the target settles remaining exposure only
   assert.deepEqual(finishGame(passed), passed);
 });
 
-test("static floor remains fixed after gains and chart changes; challenge has no 30-trade cap", () => {
-  let g = game();
+test("static floor remains fixed after gains and chart changes; challenge ignores the Classic trade limit", () => {
+  let g = createGame(100, 1, 5000, undefined, config, 5);
+  assert.equal(g.tradeLimit, undefined);
   for (let i = 0; i < TRADES_PER_GAME + 3; i++)
     g = closePosition(submitOrder(g, { ...order, risk: 0.01 }));
   assert.equal(g.status, "active");
@@ -247,7 +249,12 @@ test("history independently retains ten of each mode and clears both without res
       ? Object.defineProperty(globalThis, "localStorage", old)
       : Reflect.deleteProperty(globalThis, "localStorage"),
   );
-  saveSettings({ ...defaults, mode: "challenge", challenge: config });
+  saveSettings({
+    ...defaults,
+    mode: "challenge",
+    startingBalance: config.startingBalance,
+    challenge: config,
+  });
   const classic = summarize(createGame(100, 1));
   const challenge = summarize(finishGame(game()));
   for (let i = 0; i < 12; i++) {
@@ -261,7 +268,8 @@ test("history independently retains ten of each mode and clears both without res
   clearSummaries();
   assert.deepEqual(loadSummaries(), []);
   assert.equal(loadSettings().mode, "challenge");
-  assert.deepEqual(loadSettings().challenge, config);
+  assert.deepEqual(challengeConfigOf(loadSettings()), config);
+  assert.equal("startingBalance" in loadSettings().challenge, false);
 });
 
 test("clearing historical screenshots preserves active-game screenshots even in fallback storage", async () => {
