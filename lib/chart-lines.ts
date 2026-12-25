@@ -11,6 +11,14 @@ export type ChartLine = {
   addProtection?: ("sl" | "tp")[];
 };
 
+/** Keep the existing thin dashed lines, emphasizing only the active drag. */
+export function orderLineWidth(
+  line: Pick<ChartLine, "id" | "draggable">,
+  draggingId?: string,
+): 1 | 3 {
+  return line.draggable && line.id === draggingId ? 3 : 1;
+}
+
 export function workingChartLines(
   game: Game | null,
   palette: {
