@@ -103,6 +103,12 @@ test("giving up discards current trades, screenshots, position and orders withou
     [...doc.querySelectorAll(".game-status > .detail")].find(
       (r) => r.firstElementChild?.textContent === label,
     )?.lastElementChild?.textContent;
+  const gameActions = ["Start trading", "Restart game", "Give up"];
+  const assertGameActions = (disabled: boolean) => {
+    for (const label of gameActions) {
+      assert.equal(button(label).disabled, disabled, label);
+    }
+  };
   const openMarket = async () => {
     await click("Start trading");
     await click("Market");
@@ -115,9 +121,15 @@ test("giving up discards current trades, screenshots, position and orders withou
       ["Classic", "$10,000.00"],
       ["Challenge", "$10,000.00"],
     ] as const) {
-      assert.ok(button("Give up").disabled);
+      assert.equal(row("Status"), "Not started");
+      assertGameActions(true);
+      for (const label of gameActions) await click(label);
+      assert.equal(doc.querySelector("[role=dialog]"), null);
+      assert.equal(doc.querySelector(".order-tabs"), null);
+      assert.equal(row("Status"), "Not started");
       await click(mode, doc.querySelector(".empty-chart")!);
       await click("Start a new game");
+      assertGameActions(false);
       assert.equal(
         button("Give up").parentElement,
         button("Restart game").parentElement,
@@ -151,6 +163,7 @@ test("giving up discards current trades, screenshots, position and orders withou
       await click("Discard game");
       assert.ok(doc.querySelector(".empty-chart"));
       assert.equal(row("Status"), "Not started");
+      assertGameActions(true);
       assert.equal(row("Trades"), "0");
       assert.equal(row("Balance"), balance);
       assert.equal(doc.querySelector(".position-pnl"), null);
@@ -175,6 +188,7 @@ test("giving up discards current trades, screenshots, position and orders withou
       );
     }
     await click("Start a new game");
+    assertGameActions(false);
     assert.equal(row("Trades"), "0");
     assert.equal(row("Balance"), "$10,000.00");
     assert.equal(localStorage.getItem("pa-summaries"), savedJson);

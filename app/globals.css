@@ -3230,6 +3230,12 @@ select {
   min-height: 44px;
   justify-content: center;
 }
+.sidebar-action:disabled {
+  border-color: var(--border);
+  background: var(--panel);
+  color: var(--muted);
+  opacity: 0.5;
+}
 
 .oscillator-labels {
   position: absolute;

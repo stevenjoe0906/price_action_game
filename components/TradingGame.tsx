@@ -992,6 +992,7 @@ export default function TradingGame() {
   const wins = closed.filter((t) => t.net > 0).length;
   const last = candles[candles.length - 1];
   const active = game?.status === "active";
+  const gameActionsDisabled = !game || loading || !!captureJob || discarding;
   const refreshEnabled = canRefreshChart(game) && !loading && !captureJob;
   const revealSymbol = !!game && game.status !== "active";
   const marketSymbol = session?.symbol ?? "BTCUSDT";
@@ -1660,7 +1661,7 @@ export default function TradingGame() {
                 </p>
                 <button
                   className="finish-button sidebar-action"
-                  disabled={!active || loading || !!captureJob}
+                  disabled={!active || gameActionsDisabled}
                   onClick={startTicket}
                 >
                   <Icon name="arrow" size={15} /> Start trading
@@ -1986,14 +1987,14 @@ export default function TradingGame() {
                 <>
                   <button
                     className="finish-button sidebar-action restart-game"
-                    disabled={!game || loading || !!captureJob || discarding}
+                    disabled={gameActionsDisabled}
                     onClick={() => setModal("restart")}
                   >
                     <Icon name="refresh" size={16} /> Restart game
                   </button>
                   <button
                     className="finish-button sidebar-action give-up-game"
-                    disabled={!game || loading || !!captureJob || discarding}
+                    disabled={gameActionsDisabled}
                     onClick={() => setModal("give-up")}
                   >
                     <Icon name="close" size={16} /> Give up
