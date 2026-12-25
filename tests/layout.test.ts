@@ -152,6 +152,16 @@ test("execution information is read-only in Settings and absent from the normal 
     const note = dialog.querySelector(".settings-execution")!;
     assert.ok(note.textContent!.includes(text));
     assert.equal(note.querySelector("input, select, textarea, button"), null);
+    assert.equal(note.tagName, "P");
+    assert.ok(note.classList.contains("modal-note"));
+    assert.equal(dialog.lastElementChild, note);
+    const modeSettings = dialog.querySelector(".mode-settings")!;
+    assert.equal(
+      dialog.querySelector(".mode-picker")?.nextElementSibling,
+      modeSettings,
+    );
+    assert.ok(modeSettings.querySelector("#trade-count"));
+    assert.equal(modeSettings.querySelector("#starting-balance"), null);
     act(() =>
       (
         dialog.querySelector(

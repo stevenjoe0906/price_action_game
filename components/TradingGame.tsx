@@ -2120,6 +2120,88 @@ export default function TradingGame() {
             value={modeOf(draft)}
             onChange={(mode) => setDraft((d) => ({ ...d, mode }))}
           />
+          <section
+            className="mode-settings"
+            aria-labelledby="mode-settings-title"
+          >
+            <h4 id="mode-settings-title">
+              {draftIsChallenge ? "Challenge settings" : "Classic settings"}
+            </h4>
+            {!draftIsChallenge && (
+              <>
+                <label className="field-label" htmlFor="trade-count">
+                  Trade count <span>Completed trades · Next game</span>
+                  <input
+                    id="trade-count"
+                    type="number"
+                    inputMode="numeric"
+                    min={MIN_TRADE_LIMIT}
+                    max={MAX_TRADE_LIMIT}
+                    step="1"
+                    value={draftTradeLimit}
+                    onInput={(event) =>
+                      setDraftTradeLimit(event.currentTarget.value)
+                    }
+                    aria-invalid={!draftTradeLimitValid}
+                    aria-describedby="trade-count-help"
+                  />
+                </label>
+                <p id="trade-count-help" className="input-help">
+                  {draftTradeLimitValid
+                    ? "5–100 completed position cycles. Default: 30."
+                    : "Enter a whole number from 5 to 100."}
+                </p>
+              </>
+            )}
+            {draftIsChallenge && (
+              <>
+                <ChallengeAmountField
+                  label="Max drawdown"
+                  balance={challengeDraft.startingBalance}
+                  percent={draftDD}
+                  setPercent={setDraftDD}
+                  thresholdLabel="Failure equity"
+                  thresholdValue={
+                    validChallenge({
+                      ...challengeDraft,
+                      targetProfitPercent:
+                        defaults.challenge.targetProfitPercent,
+                    })
+                      ? `$${money(drawdownFloor(challengeDraft))}`
+                      : "—"
+                  }
+                  thresholdClassName="negative"
+                />
+                <ChallengeAmountField
+                  label="Target profit"
+                  balance={challengeDraft.startingBalance}
+                  percent={draftTarget}
+                  setPercent={setDraftTarget}
+                  thresholdLabel="Target balance"
+                  thresholdValue={
+                    validChallenge({
+                      ...challengeDraft,
+                      maxDrawdownPercent: defaults.challenge.maxDrawdownPercent,
+                    })
+                      ? `$${money(profitTarget(challengeDraft))}`
+                      : "—"
+                  }
+                  thresholdClassName="positive"
+                />
+                {!draftChallengeValid && (
+                  <p className="input-help" role="status">
+                    Drawdown must be greater than 0 and at most 100%; profit
+                    target must be greater than 0.
+                  </p>
+                )}
+                <p className="input-help">
+                  Static drawdown uses live replay equity. Profit target uses
+                  realized balance after fees. Balance changes preserve
+                  percentages.
+                </p>
+              </>
+            )}
+          </section>
           <label className="field-label" htmlFor="starting-balance">
             Starting balance <span>USDT · Next game</span>
             <input
@@ -2233,79 +2315,6 @@ export default function TradingGame() {
               <option value="huge">Huge (+50%)</option>
             </select>
           </label>
-          <h3 className="settings-section-title mode-specific">
-            {draftIsChallenge ? "Challenge settings" : "Classic settings"}
-          </h3>
-          {!draftIsChallenge && (
-            <>
-              <label className="field-label" htmlFor="trade-count">
-                Trade count <span>Completed trades · Next game</span>
-                <input
-                  id="trade-count"
-                  type="number"
-                  inputMode="numeric"
-                  min={MIN_TRADE_LIMIT}
-                  max={MAX_TRADE_LIMIT}
-                  step="1"
-                  value={draftTradeLimit}
-                  onInput={(event) =>
-                    setDraftTradeLimit(event.currentTarget.value)
-                  }
-                  aria-invalid={!draftTradeLimitValid}
-                  aria-describedby="trade-count-help"
-                />
-              </label>
-              <p id="trade-count-help" className="input-help">
-                {draftTradeLimitValid
-                  ? "5–100 completed position cycles. Default: 30."
-                  : "Enter a whole number from 5 to 100."}
-              </p>
-            </>
-          )}
-          {draftIsChallenge && (
-            <>
-              <ChallengeAmountField
-                label="Max drawdown"
-                balance={challengeDraft.startingBalance}
-                percent={draftDD}
-                setPercent={setDraftDD}
-              />
-              <ChallengeAmountField
-                label="Target profit"
-                balance={challengeDraft.startingBalance}
-                percent={draftTarget}
-                setPercent={setDraftTarget}
-              />
-              {draftChallengeValid ? (
-                <div className="challenge-thresholds">
-                  <Detail
-                    label="Failure equity"
-                    value={`$${money(drawdownFloor(challengeDraft))}`}
-                    className="negative"
-                  />
-                  <Detail
-                    label="Target balance"
-                    value={`$${money(profitTarget(challengeDraft))}`}
-                    className="positive"
-                  />
-                </div>
-              ) : (
-                <p className="input-help" role="status">
-                  Drawdown must be greater than 0 and at most 100%; profit
-                  target must be greater than 0.
-                </p>
-              )}
-              <p className="input-help">
-                Static drawdown uses live replay equity. Profit target uses
-                realized balance after fees. Balance changes preserve
-                percentages.
-              </p>
-            </>
-          )}
-          <div className="settings-execution">
-            <span>Execution model</span>
-            <p>Simulated execution · 0.01% market slippage · No funding</p>
-          </div>
           <button
             className="primary-button full"
             disabled={!draftBalanceValid || !draftModeValid}
@@ -2350,6 +2359,10 @@ export default function TradingGame() {
           </button>
           <p className="modal-note">
             Active games are not saved. Refreshing starts a fresh session.
+          </p>
+          <p className="modal-note settings-execution">
+            Execution model: Simulated execution · 0.01% market slippage · No
+            funding
           </p>
         </Modal>
       )}
@@ -2915,11 +2928,17 @@ function ChallengeAmountField({
   balance,
   percent,
   setPercent,
+  thresholdLabel,
+  thresholdValue,
+  thresholdClassName,
 }: {
   label: string;
   balance: number;
   percent: string;
   setPercent: (value: string) => void;
+  thresholdLabel: string;
+  thresholdValue: string;
+  thresholdClassName: string;
 }) {
   const amount =
     percent.trim() !== "" && balance > 0
@@ -2927,7 +2946,21 @@ function ChallengeAmountField({
       : "";
   return (
     <fieldset className="challenge-amount-field">
-      <legend>{label}</legend>
+      <legend>
+        <span className="challenge-field-heading">
+          <span>{label}</span>
+          <span className="challenge-field-threshold">
+            {thresholdLabel}{" "}
+            <strong
+              className={
+                thresholdValue === "—" ? undefined : thresholdClassName
+              }
+            >
+              {thresholdValue}
+            </strong>
+          </span>
+        </span>
+      </legend>
       <div>
         <label>
           %

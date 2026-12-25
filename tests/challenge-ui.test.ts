@@ -109,8 +109,35 @@ test("Challenge settings synchronize both units, lock active rules, stop replay 
     assert.equal(input(field("Max drawdown", "USDT")).value, "150");
     assert.equal(input(field("Target profit", "%")).value, "10");
     assert.equal(input(field("Target profit", "USDT")).value, "500");
+    const modeSettings = dialog().querySelector(".mode-settings")!;
+    assert.equal(
+      dialog().querySelector(".mode-picker")?.nextElementSibling,
+      modeSettings,
+    );
+    const threshold = (label: string) =>
+      input(field(label, "%"))
+        .closest("fieldset")!
+        .querySelector("legend .challenge-field-threshold")!;
+    assert.equal(
+      threshold("Max drawdown").textContent,
+      "Failure equity $4,850.00",
+    );
+    assert.equal(
+      threshold("Target profit").textContent,
+      "Target balance $5,500.00",
+    );
+    assert.ok(threshold("Max drawdown").querySelector("strong.negative"));
+    assert.ok(threshold("Target profit").querySelector("strong.positive"));
+    assert.equal(
+      threshold("Max drawdown").closest(".mode-settings"),
+      modeSettings,
+    );
     await type(field("Max drawdown", "USDT"), "25");
     assert.equal(input(field("Max drawdown", "%")).value, "0.5");
+    assert.equal(
+      threshold("Max drawdown").textContent,
+      "Failure equity $4,975.00",
+    );
     await type(field("Target profit", "%"), "6");
     assert.equal(input(field("Target profit", "USDT")).value, "300");
     await type(field("Target profit", "USDT"), "250");
@@ -118,9 +145,22 @@ test("Challenge settings synchronize both units, lock active rules, stop replay 
     await type("#starting-balance", "10000");
     assert.equal(input(field("Max drawdown", "USDT")).value, "50");
     assert.equal(input(field("Target profit", "USDT")).value, "500");
+    assert.equal(
+      threshold("Max drawdown").textContent,
+      "Failure equity $9,950.00",
+    );
+    assert.equal(
+      threshold("Target profit").textContent,
+      "Target balance $10,500.00",
+    );
     await type("#starting-balance", "5000");
     await type(field("Max drawdown", "%"), "101");
     assert.equal(button("Save settings", dialog()).disabled, true);
+    assert.equal(threshold("Max drawdown").textContent, "Failure equity —");
+    assert.equal(
+      threshold("Target profit").textContent,
+      "Target balance $5,250.00",
+    );
     await type(field("Max drawdown", "%"), "0.5");
     await click("Save settings", dialog());
     await click("Start a new game");

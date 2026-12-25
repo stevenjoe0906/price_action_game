@@ -2359,21 +2359,7 @@ select {
   white-space: nowrap;
 }
 .settings-execution {
-  padding: 14px 16px;
-  margin-bottom: 22px;
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  background: var(--panel-raised);
-}
-.settings-execution > span {
-  font-size: 0.8125rem;
-  color: var(--muted);
-}
-.settings-execution p {
-  margin-top: 8px;
-  font-size: 0.875rem;
-  line-height: 1.7;
-  color: var(--text-secondary);
+  margin-top: 6px;
 }
 .left-panel .chart-panel.is-expanded,
 .has-session .left-panel .chart-panel.is-expanded {
@@ -3390,9 +3376,29 @@ select {
   margin: 0 0 16px;
 }
 .challenge-amount-field > legend {
+  width: 100%;
+  padding: 0;
   margin-bottom: 8px;
   font-size: 0.9375rem;
   color: var(--text);
+}
+.challenge-field-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+.challenge-field-threshold {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  text-align: right;
+}
+.challenge-field-threshold strong {
+  font-family: var(--mono);
+  font-weight: 500;
+  white-space: nowrap;
 }
 .challenge-amount-field > div {
   display: grid;
@@ -3415,19 +3421,12 @@ select {
   font: inherit;
   font-size: 1rem;
 }
-.challenge-thresholds {
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  padding: 9px 12px;
-  margin-bottom: 12px;
-}
 .challenge-progress {
   border-top: 1px solid var(--border);
   border-bottom: 1px solid var(--border);
   padding: 6px 0;
 }
-.challenge-progress > .detail,
-.challenge-thresholds > .detail {
+.challenge-progress > .detail {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
@@ -3435,9 +3434,6 @@ select {
 }
 .challenge-progress > .detail {
   padding: 5px 17px;
-}
-.challenge-thresholds > .detail {
-  padding: 5px 0;
 }
 .challenge-progress progress {
   display: block;
@@ -3489,7 +3485,21 @@ select {
   font-weight: 600;
   margin: 20px 0 8px;
 }
-.settings-section-title.mode-specific {
-  border-top: 1px solid var(--border);
-  padding-top: 18px;
+.mode-settings {
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 14px;
+  margin-bottom: 23px;
+}
+.mode-settings > h4 {
+  font-size: 0.875rem;
+  color: var(--muted);
+  font-weight: 600;
+  margin: 0 0 12px;
+}
+.mode-settings > .input-help {
+  margin: 0 0 10px;
+}
+.mode-settings > .input-help:last-child {
+  margin-bottom: 0;
 }
