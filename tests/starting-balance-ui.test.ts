@@ -133,15 +133,10 @@ test("saved balance changes affect new games and restarts without changing curre
     assert.equal(balance(), "$9,000.00");
     assert.equal(pnl(), "+0.00");
 
-    // Mode switches keep the same unsaved balance and reveal only relevant rules.
+    // Both mode-specific sections are independently editable, with one shared balance.
     await open();
     const modal = () => doc.querySelector("[role=dialog]")!;
-    const mode = async (name: string) =>
-      act(async () => {
-        [...modal().querySelectorAll<HTMLButtonElement>(".mode-picker button")]
-          .find((b) => b.textContent?.trim() === name)!
-          .click();
-      });
+    assert.equal(modal().querySelector(".mode-picker"), null);
     const field = (selector: string) =>
       doc.querySelector<HTMLInputElement>(selector)!;
     assert.equal(field("#trade-count").value, "30");
@@ -151,17 +146,13 @@ test("saved balance changes affect new games and restarts without changing curre
     }
     await type("5", "#trade-count");
     await type("6000");
-    await mode("Challenge");
     assert.equal(field("#starting-balance").value, "6000");
-    assert.equal(doc.querySelector("#trade-count"), null);
-    assert.equal(field('input[aria-label="Max drawdown (USDT)"]').value, "180");
-    await mode("Classic");
     assert.equal(field("#trade-count").value, "5");
-    assert.equal(field("#starting-balance").value, "6000");
-    assert.equal(
-      doc.querySelector('input[aria-label="Max drawdown (%)"]'),
-      null,
-    );
+    assert.equal(field('input[aria-label="Max drawdown (USDT)"]').value, "180");
+    await type("101", 'input[aria-label="Max drawdown (%)"]');
+    assert.equal(button("Save settings").disabled, true);
+    await type("3", 'input[aria-label="Max drawdown (%)"]');
+    assert.equal(button("Save settings").disabled, false);
     await click("Save settings");
     assert.equal(
       doc.querySelector(".game-progress")?.textContent?.trim(),
@@ -189,7 +180,23 @@ test("saved balance changes affect new games and restarts without changing curre
     assert.equal(records()[0].trades.length, 5);
     assert.match(modal().textContent!, /5 \/ 5/);
     await close();
+    // Mode selection belongs to the new-game action, not Settings.
+    const nextMode = doc.querySelector('[aria-label="Next game mode"]')!;
+    assert.ok(nextMode);
+    await act(async () =>
+      [...nextMode.querySelectorAll<HTMLButtonElement>("button")]
+        .find((button) => button.textContent === "Challenge")!
+        .click(),
+    );
     await click("New game");
+    assert.ok(
+      doc.querySelector(".game-status h2")?.textContent?.includes("Challenge"),
+    );
+    assert.equal(balance(), "$6,000.00");
+    await click("Give up");
+    await click("Discard game");
+    await click("Classic");
+    await click("Start a new game");
     assert.equal(
       doc.querySelector(".game-progress")?.textContent?.trim(),
       "00 / 100",

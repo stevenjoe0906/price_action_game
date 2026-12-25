@@ -360,7 +360,6 @@ export default function TradingGame() {
   const [draftTarget, setDraftTarget] = useState(
     String(DEFAULT_CHALLENGE.targetProfitPercent),
   );
-  const draftIsChallenge = modeOf(draft) === "challenge";
   const challengeDraft = {
     startingBalance: Number(draftStartingBalance),
     maxDrawdownPercent: Number(draftDD),
@@ -371,9 +370,8 @@ export default function TradingGame() {
     challengeDraft.startingBalance,
   );
   const draftTradeLimitValid = validTradeLimit(Number(draftTradeLimit));
-  const draftModeValid = draftIsChallenge
-    ? draftChallengeValid
-    : draftTradeLimitValid;
+  const draftSettingsValid =
+    draftBalanceValid && draftTradeLimitValid && draftChallengeValid;
   const summarySaved = useRef(false);
   const hold = useRef<ReturnType<typeof createReplayTimer> | null>(null);
   const speedRef = useRef(speed);
@@ -1967,13 +1965,23 @@ export default function TradingGame() {
             />
             <div className="game-actions">
               {game?.status === "finished" ? (
-                <button
-                  className="finish-button sidebar-action"
-                  disabled={loading}
-                  onClick={() => void loadChart("new")}
-                >
-                  <Icon name="refresh" size={16} /> New game
-                </button>
+                <>
+                  <div className="next-game-mode">
+                    <ModePicker
+                      value={modeOf(settings)}
+                      onChange={selectNextMode}
+                      disabled={loading || !!captureJob}
+                      ariaLabel="Next game mode"
+                    />
+                  </div>
+                  <button
+                    className="finish-button sidebar-action"
+                    disabled={loading || !!captureJob}
+                    onClick={() => void loadChart("new")}
+                  >
+                    <Icon name="refresh" size={16} /> New game
+                  </button>
+                </>
               ) : (
                 <>
                   <button
@@ -2114,95 +2122,6 @@ export default function TradingGame() {
           }
           close={() => setModal(null)}
         >
-          <label className="field-label">
-            Mode <span>Next game</span>
-          </label>
-          <ModePicker
-            value={modeOf(draft)}
-            onChange={(mode) => setDraft((d) => ({ ...d, mode }))}
-          />
-          <section
-            className="mode-settings"
-            aria-labelledby="mode-settings-title"
-          >
-            <h4 id="mode-settings-title">
-              {draftIsChallenge ? "Challenge settings" : "Classic settings"}
-            </h4>
-            {!draftIsChallenge && (
-              <>
-                <label className="field-label" htmlFor="trade-count">
-                  Trade count <span>Completed trades · Next game</span>
-                  <input
-                    id="trade-count"
-                    type="number"
-                    inputMode="numeric"
-                    min={MIN_TRADE_LIMIT}
-                    max={MAX_TRADE_LIMIT}
-                    step="1"
-                    value={draftTradeLimit}
-                    onInput={(event) =>
-                      setDraftTradeLimit(event.currentTarget.value)
-                    }
-                    aria-invalid={!draftTradeLimitValid}
-                    aria-describedby="trade-count-help"
-                  />
-                </label>
-                <p id="trade-count-help" className="input-help">
-                  {draftTradeLimitValid
-                    ? "5–100 completed position cycles. Default: 30."
-                    : "Enter a whole number from 5 to 100."}
-                </p>
-              </>
-            )}
-            {draftIsChallenge && (
-              <>
-                <ChallengeAmountField
-                  label="Max drawdown"
-                  balance={challengeDraft.startingBalance}
-                  percent={draftDD}
-                  setPercent={setDraftDD}
-                  thresholdLabel="Failure equity"
-                  thresholdValue={
-                    validChallenge({
-                      ...challengeDraft,
-                      targetProfitPercent:
-                        defaults.challenge.targetProfitPercent,
-                    })
-                      ? `$${money(drawdownFloor(challengeDraft))}`
-                      : "—"
-                  }
-                  thresholdClassName="negative"
-                />
-                <ChallengeAmountField
-                  label="Target profit"
-                  balance={challengeDraft.startingBalance}
-                  percent={draftTarget}
-                  setPercent={setDraftTarget}
-                  thresholdLabel="Target balance"
-                  thresholdValue={
-                    validChallenge({
-                      ...challengeDraft,
-                      maxDrawdownPercent: defaults.challenge.maxDrawdownPercent,
-                    })
-                      ? `$${money(profitTarget(challengeDraft))}`
-                      : "—"
-                  }
-                  thresholdClassName="positive"
-                />
-                {!draftChallengeValid && (
-                  <p className="input-help" role="status">
-                    Drawdown must be greater than 0 and at most 100%; profit
-                    target must be greater than 0.
-                  </p>
-                )}
-                <p className="input-help">
-                  Static drawdown uses live replay equity. Profit target uses
-                  realized balance after fees. Balance changes preserve
-                  percentages.
-                </p>
-              </>
-            )}
-          </section>
           <label className="field-label" htmlFor="starting-balance">
             Starting balance <span>USDT · Next game</span>
             <input
@@ -2316,9 +2235,85 @@ export default function TradingGame() {
               <option value="huge">Huge (+50%)</option>
             </select>
           </label>
+          <section
+            className="mode-settings"
+            aria-labelledby="challenge-settings-title"
+          >
+            <h3 id="challenge-settings-title">Challenge settings</h3>
+            <ChallengeAmountField
+              label="Max drawdown"
+              balance={challengeDraft.startingBalance}
+              percent={draftDD}
+              setPercent={setDraftDD}
+              thresholdLabel="Failure equity"
+              thresholdValue={
+                validChallenge({
+                  ...challengeDraft,
+                  targetProfitPercent: defaults.challenge.targetProfitPercent,
+                })
+                  ? `$${money(drawdownFloor(challengeDraft))}`
+                  : "—"
+              }
+              thresholdClassName="negative"
+            />
+            <ChallengeAmountField
+              label="Target profit"
+              balance={challengeDraft.startingBalance}
+              percent={draftTarget}
+              setPercent={setDraftTarget}
+              thresholdLabel="Target balance"
+              thresholdValue={
+                validChallenge({
+                  ...challengeDraft,
+                  maxDrawdownPercent: defaults.challenge.maxDrawdownPercent,
+                })
+                  ? `$${money(profitTarget(challengeDraft))}`
+                  : "—"
+              }
+              thresholdClassName="positive"
+            />
+            {!draftChallengeValid && (
+              <p className="input-help" role="status">
+                Drawdown must be greater than 0 and at most 100%; profit target
+                must be greater than 0.
+              </p>
+            )}
+            <p className="input-help">
+              Static drawdown uses live replay equity. Profit target uses
+              realized balance after fees. Balance changes preserve percentages.
+            </p>
+          </section>
+          <section
+            className="mode-settings"
+            aria-labelledby="classic-settings-title"
+          >
+            <h3 id="classic-settings-title">Classic settings</h3>
+            <label className="field-label" htmlFor="trade-count">
+              Trade count <span>Completed trades · Next game</span>
+              <input
+                id="trade-count"
+                type="number"
+                inputMode="numeric"
+                min={MIN_TRADE_LIMIT}
+                max={MAX_TRADE_LIMIT}
+                step="1"
+                value={draftTradeLimit}
+                onInput={(event) =>
+                  setDraftTradeLimit(event.currentTarget.value)
+                }
+                aria-invalid={!draftTradeLimitValid}
+                aria-describedby="trade-count-help"
+              />
+            </label>
+            <p id="trade-count-help" className="input-help">
+              {draftTradeLimitValid
+                ? "5–100 completed position cycles. Default: 30."
+                : "Enter a whole number from 5 to 100."}
+            </p>
+          </section>
           <button
             className="primary-button full"
-            disabled={!draftBalanceValid || !draftModeValid}
+            disabled={!draftSettingsValid}
             onClick={() => {
               if (
                 !Number.isFinite(draft.risk) ||
@@ -2328,22 +2323,16 @@ export default function TradingGame() {
                 setToast("Risk must be greater than 0 and no more than 100%.");
                 return;
               }
-              if (!draftBalanceValid || !draftModeValid) return;
-              const startingBalance = Number(draftStartingBalance);
+              if (!draftSettingsValid) return;
               const updated: Settings = {
                 ...draft,
-                startingBalance,
-                tradeLimit: draftTradeLimitValid
-                  ? Number(draftTradeLimit)
-                  : settings.tradeLimit,
-                challenge: draftChallengeValid
-                  ? {
-                      maxDrawdownPercent: challengeDraft.maxDrawdownPercent,
-                      targetProfitPercent: challengeDraft.targetProfitPercent,
-                    }
-                  : validChallenge({ ...settings.challenge, startingBalance })
-                    ? settings.challenge
-                    : defaults.challenge,
+                mode: settingsRef.current.mode,
+                startingBalance: Number(draftStartingBalance),
+                tradeLimit: Number(draftTradeLimit),
+                challenge: {
+                  maxDrawdownPercent: challengeDraft.maxDrawdownPercent,
+                  targetProfitPercent: challengeDraft.targetProfitPercent,
+                },
               };
               setSettings(updated);
               try {
@@ -2898,13 +2887,15 @@ function ModePicker({
   value,
   onChange,
   disabled = false,
+  ariaLabel = "Game mode",
 }: {
   value: GameMode;
   onChange: (mode: GameMode) => void;
   disabled?: boolean;
+  ariaLabel?: string;
 }) {
   return (
-    <div className="mode-picker" role="group" aria-label="Game mode">
+    <div className="mode-picker" role="group" aria-label={ariaLabel}>
       {(["classic", "challenge"] as const).map((mode) => (
         <button
           key={mode}

@@ -304,7 +304,7 @@ The magnet button displays **Off**, **Weak**, or **Strong** beside its icon. Its
 
 ## Challenge Mode
 
-Select Classic or Challenge before starting a game, or choose the mode for the next game in Settings. Classic remains the default for existing users. Settings groups common preferences (including starting balance and order-fill sound) separately from the selected mode’s rules. Challenge defaults to:
+Select Classic or Challenge when starting a game, including after a completed game. The last selected mode is remembered. Settings shows the shared preferences (including starting balance and order-fill sound) and separate Challenge and Classic rule sections at the same level; both rule sections are always editable. Challenge defaults to:
 
 - Static max drawdown: **3%**
 - Realized profit target: **10%**

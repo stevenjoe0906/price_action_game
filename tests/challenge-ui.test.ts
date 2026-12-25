@@ -109,10 +109,15 @@ test("Challenge settings synchronize both units, lock active rules, stop replay 
     assert.equal(input(field("Max drawdown", "USDT")).value, "150");
     assert.equal(input(field("Target profit", "%")).value, "10");
     assert.equal(input(field("Target profit", "USDT")).value, "500");
-    const modeSettings = dialog().querySelector(".mode-settings")!;
-    assert.equal(
-      dialog().querySelector(".mode-picker")?.nextElementSibling,
-      modeSettings,
+    const modeSettings = dialog().querySelector(
+      '[aria-labelledby="challenge-settings-title"]',
+    )!;
+    assert.equal(modeSettings.parentElement, dialog());
+    assert.equal(dialog().querySelector(".mode-picker"), null);
+    assert.ok(
+      dialog().querySelector(
+        '[aria-labelledby="classic-settings-title"] #trade-count',
+      ),
     );
     const threshold = (label: string) =>
       input(field(label, "%"))

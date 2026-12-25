@@ -160,13 +160,20 @@ test("execution information is read-only in Settings and absent from the normal 
       !dialog.textContent!.includes("Settings are saved on this browser"),
     );
     assert.equal(dialog.querySelector(".settings-execution"), null);
-    const modeSettings = dialog.querySelector(".mode-settings")!;
-    assert.equal(
-      dialog.querySelector(".mode-picker")?.nextElementSibling,
-      modeSettings,
-    );
-    assert.ok(modeSettings.querySelector("#trade-count"));
-    assert.equal(modeSettings.querySelector("#starting-balance"), null);
+    assert.equal(dialog.querySelector(".mode-picker"), null);
+    const challenge = dialog.querySelector(
+      '[aria-labelledby="challenge-settings-title"]',
+    )!;
+    const classic = dialog.querySelector(
+      '[aria-labelledby="classic-settings-title"]',
+    )!;
+    assert.equal(challenge.parentElement, dialog);
+    assert.equal(classic.parentElement, dialog);
+    assert.equal(dialog.querySelectorAll(".mode-settings").length, 2);
+    assert.ok(classic.querySelector("#trade-count"));
+    assert.ok(challenge.querySelector('input[aria-label="Max drawdown (%)"]'));
+    assert.equal(classic.querySelector("#starting-balance"), null);
+    assert.equal(challenge.querySelector("#starting-balance"), null);
     act(() =>
       (
         dialog.querySelector(

@@ -2854,6 +2854,10 @@ select {
 .game-actions > .give-up-game {
   color: var(--red);
 }
+.game-actions > .next-game-mode {
+  flex: 1 1 100%;
+  min-width: 0;
+}
 .left-panel.is-touch {
   display: flex;
   flex-direction: column;
@@ -3476,14 +3480,14 @@ select {
   margin: 12px 0;
 }
 
-/* Mode-specific preferences sit directly below the mode selector. */
+/* Independent mode-specific preferences appear alongside common settings. */
 .mode-settings {
   border: 1px solid var(--border);
   border-radius: 5px;
   padding: 14px;
   margin-bottom: 23px;
 }
-.mode-settings > h4 {
+.mode-settings > h3 {
   font-size: 0.875rem;
   color: var(--muted);
   font-weight: 600;
