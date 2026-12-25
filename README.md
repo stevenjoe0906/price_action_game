@@ -135,7 +135,7 @@ The page and scroll-panel boundaries suppress overscroll bounce/pull-to-refresh 
 
 ## Game rules
 
-- Choose **Classic** (30 completed trades, default 10,000 USDT) or **Challenge** (static equity drawdown and realized profit targets, default 5,000 USDT). Balance carries across unlimited chart refreshes. Liquidation ends either game immediately. Starting balance accepts whole numbers from 10–100,000 USDT. There is no manual End Game button.
+- Choose **Classic** (5–100 completed trades, default 30) or **Challenge** (static equity drawdown and realized profit targets). Balance carries across unlimited chart refreshes. Liquidation ends either game immediately. Both modes share a starting balance (10–100,000 whole USDT, default 10,000). There is no manual End Game button.
 - Each chart randomly selects an eligible market from the installed data pack with equal probability, then a historical start at or after January 1, 2022 or its listing date, whichever is later. Markets without sufficient history for the selected interval are excluded; incomplete data packs are repicked when necessary. It shows **500–1,500 initial candles**, repicking when history is insufficient. The initial final close is normalized to **100** using one fixed OHLC multiplier throughout the chart. Calendar dates are hidden during play. When the chart or game ends, chart axes, crosshair and OHLC values reveal real prices for the selected market and UTC dates using the original normalization factor; the visible candle history stays unchanged. The market symbol and asset icon are hidden before a game starts and during active replay, and revealed only after a chart or game ends. The separate introductory slogan area is removed.
 - Replay has **no fixed candle limit**. Play at 1×, 2×, 5×, 10×, or 20×; one candle per second at 1×. **Space** toggles playback; **Right Arrow** or **Next** advances immediately when pressed, then repeats at the same selected 1×–20× rate as Play (one candle per second at 1×). Speed changes also update a running hold. Playback pauses in a hidden tab.
 - At the last available historical candle, pending orders cancel and positions close at the last visible price using normal costs. Refresh the chart to continue. Data gaps and connection errors pause replay without inventing prices.
@@ -290,7 +290,7 @@ A chart refresh independently selects among markets that can provide at least 50
 
 After the game ends, **New game** appears in the game statistics panel, replacing **Restart game**. Revealed time-axis ticks use compact UTC times (`13:30`), day numbers, month names, or years according to zoom and date boundaries. The crosshair still shows the full UTC date and time, and active charts retain relative bar numbering.
 
-Starting balance is configurable in Settings as an integer from 10 to 100,000 USDT. Each new game captures that setting and carries its balance across all chart refreshes, even if Settings changes midgame. Refresh chart preserves the current game’s balance. Statistics, drawdown, return percentages, balance plots, PNG cards, and CSV exports use the captured starting balance. Existing saved games and settings without this field retain the original 10,000 USDT Classic default. Challenge has its own independent starting balance.
+Starting balance is configurable in Settings as an integer from 10 to 100,000 USDT. Each new game captures that setting and carries its balance across all chart refreshes, even if Settings changes midgame. Refresh chart preserves the current game’s balance. Statistics, drawdown, return percentages, balance plots, PNG cards, and CSV exports use the captured starting balance. Both modes now share this setting. Older settings with separate balances migrate using the previously selected mode’s balance; existing saved games retain their original capital. Classic also captures its configured trade count (5–100, default 30); historical records without a target retain 30.
 
 ## Oscillators and measured-move tools
 
@@ -304,11 +304,12 @@ The magnet button displays **Off**, **Weak**, or **Strong** beside its icon. Its
 
 ## Challenge Mode
 
-Select Classic or Challenge before starting a game, or choose the mode for the next game in Settings. Classic remains the default for existing users. Challenge defaults to:
+Select Classic or Challenge before starting a game, or choose the mode for the next game in Settings. Classic remains the default for existing users. Settings groups common preferences (including starting balance and order-fill sound) separately from the selected mode’s rules. Challenge defaults to:
 
-- Starting balance: **5,000 USDT**
-- Static max drawdown: **3% (150 USDT)**; failure equity: **4,850 USDT**
-- Realized profit target: **10% (500 USDT)**; target balance: **5,500 USDT**
+- Static max drawdown: **3%**
+- Realized profit target: **10%**
+
+USDT thresholds are derived from the shared starting balance.
 
 Both limits can be entered in percent or USDT. Changing either unit updates the other; changing the starting balance preserves percentages. Settings apply to the next game only. Challenge has no fixed trade count, time limit, daily limit or minimum trading days.
 

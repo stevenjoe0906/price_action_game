@@ -1,6 +1,6 @@
 import { modeOf, percentToMoney } from "./challenge";
 import { averageRatio } from "./trade-ratio";
-import { startingBalanceOf, TRADES_PER_GAME } from "./engine";
+import { startingBalanceOf, tradeLimitOf } from "./engine";
 import { upgradeSummary, type Summary } from "./storage";
 
 export function tradeBalances(s: Summary) {
@@ -95,7 +95,7 @@ export function summaryCsv(s: Summary) {
       s.net,
       m.returnPercent,
       s.fees,
-      modeOf(s) === "classic" ? TRADES_PER_GAME : null,
+      modeOf(s) === "classic" ? tradeLimitOf(s) : null,
       s.trades.length,
       m.wins,
       m.losses,
@@ -224,7 +224,7 @@ export function summaryCardSvg(s: Summary) {
       "PROGRESS",
       s.challenge
         ? `${((m.returnPercent / s.challenge.targetProfitPercent) * 100).toFixed(1)}% of target`
-        : `${s.trades.length} / ${TRADES_PER_GAME}`,
+        : `${s.trades.length} / ${tradeLimitOf(s)}`,
     ],
   ];
   return `<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="780" viewBox="0 0 1080 780"><rect width="1080" height="780" rx="24" fill="#101619"/><g font-family="Arial, sans-serif" fill="#e5edef"><text x="48" y="62" font-size="22" letter-spacing="3" fill="#72d7b0">PRICE ACTION · PRACTICE JOURNAL</text><text x="48" y="106" font-size="18" fill="#97a5ab">${escape(s.date.slice(0, 10))} · ${modeOf(s) === "challenge" ? "Challenge" : "Classic"} · ${s.outcome ? escape(s.outcome.toUpperCase()) : s.id === "current" ? "Game in progress · realized results" : s.liquidated ? "Game completed · liquidated" : s.restarted ? "Game restarted · record saved" : "Game completed"}</text><text x="48" y="163" font-size="18" fill="#97a5ab">${s.id === "current" ? "CURRENT" : "FINAL"} BALANCE</text><text x="48" y="230" font-size="60" font-weight="700">$${number(s.balance)}</text>${metrics

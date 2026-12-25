@@ -225,3 +225,15 @@ test("trade CSV retains all six market symbols with asset-specific quantities", 
     assert.equal(record.entry_usdt, "400");
   }
 });
+
+test("Classic CSV and card use the captured trade target and legacy records retain 30", () => {
+  const csvRow = (record: Summary) => {
+    const [header, values] = rows(summaryCsv(record));
+    return values[header.indexOf("trade_target")];
+  };
+  assert.equal(csvRow(summary), "30");
+  const custom = { ...summary, tradeLimit: 12 };
+  assert.equal(csvRow(custom), "12");
+  assert.match(summaryCardSvg(custom), /1 \/ 12/);
+  assert.match(summaryCardSvg(summary), /1 \/ 30/);
+});

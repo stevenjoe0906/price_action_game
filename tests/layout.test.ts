@@ -109,7 +109,8 @@ test("execution information is read-only in Settings and absent from the normal 
   }
   const root = createRoot(dom.window.document.getElementById("app")!);
   const doc = dom.window.document;
-  const text = "Simulated execution · 0.01% market slippage · No funding";
+  const text =
+    "Active games are not saved. Refreshing starts a fresh session.\n0.01% market slippage. No funding";
   try {
     act(() => root.render(createElement(TradingGame)));
     assert.ok(!doc.body.textContent!.includes(text));
@@ -149,9 +150,23 @@ test("execution information is read-only in Settings and absent from the normal 
       ).click(),
     );
     const dialog = doc.querySelector('[role="dialog"]')!;
-    const note = dialog.querySelector(".settings-execution")!;
-    assert.ok(note.textContent!.includes(text));
+    const note = dialog.querySelector(".modal-heading p")!;
+    assert.equal(dialog.querySelector("h2")?.textContent, "Settings");
+    assert.equal(note.textContent, text);
     assert.equal(note.querySelector("input, select, textarea, button"), null);
+    assert.equal(note.tagName, "P");
+    assert.ok(!dialog.textContent!.includes("Common settings"));
+    assert.ok(
+      !dialog.textContent!.includes("Settings are saved on this browser"),
+    );
+    assert.equal(dialog.querySelector(".settings-execution"), null);
+    const modeSettings = dialog.querySelector(".mode-settings")!;
+    assert.equal(
+      dialog.querySelector(".mode-picker")?.nextElementSibling,
+      modeSettings,
+    );
+    assert.ok(modeSettings.querySelector("#trade-count"));
+    assert.equal(modeSettings.querySelector("#starting-balance"), null);
     act(() =>
       (
         dialog.querySelector(

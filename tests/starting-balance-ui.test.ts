@@ -60,9 +60,9 @@ test("saved balance changes affect new games and restarts without changing curre
         .querySelector<HTMLButtonElement>('[aria-label="Close dialog"]')!
         .click(),
     );
-  const type = async (value: string) =>
+  const type = async (value: string, selector = "#starting-balance") =>
     act(async () => {
-      const input = doc.querySelector<HTMLInputElement>("#starting-balance")!;
+      const input = doc.querySelector<HTMLInputElement>(selector)!;
       Object.getOwnPropertyDescriptor(
         dom.window.HTMLInputElement.prototype,
         "value",
@@ -132,6 +132,68 @@ test("saved balance changes affect new games and restarts without changing curre
     assert.equal(records()[0].net, 0);
     assert.equal(balance(), "$9,000.00");
     assert.equal(pnl(), "+0.00");
+
+    // Mode switches keep the same unsaved balance and reveal only relevant rules.
+    await open();
+    const modal = () => doc.querySelector("[role=dialog]")!;
+    const mode = async (name: string) =>
+      act(async () => {
+        [...modal().querySelectorAll<HTMLButtonElement>(".mode-picker button")]
+          .find((b) => b.textContent?.trim() === name)!
+          .click();
+      });
+    const field = (selector: string) =>
+      doc.querySelector<HTMLInputElement>(selector)!;
+    assert.equal(field("#trade-count").value, "30");
+    for (const value of ["", "4", "5.5", "101"]) {
+      await type(value, "#trade-count");
+      assert.equal(button("Save settings").disabled, true);
+    }
+    await type("5", "#trade-count");
+    await type("6000");
+    await mode("Challenge");
+    assert.equal(field("#starting-balance").value, "6000");
+    assert.equal(doc.querySelector("#trade-count"), null);
+    assert.equal(field('input[aria-label="Max drawdown (USDT)"]').value, "180");
+    await mode("Classic");
+    assert.equal(field("#trade-count").value, "5");
+    assert.equal(field("#starting-balance").value, "6000");
+    assert.equal(
+      doc.querySelector('input[aria-label="Max drawdown (%)"]'),
+      null,
+    );
+    await click("Save settings");
+    assert.equal(
+      doc.querySelector(".game-progress")?.textContent?.trim(),
+      "00 / 30",
+    );
+    await click("Restart game");
+    await click("Save record & restart");
+    assert.equal(records()[0].tradeLimit, 30);
+    assert.equal(balance(), "$6,000.00");
+    assert.equal(
+      doc.querySelector(".game-progress")?.textContent?.trim(),
+      "00 / 5",
+    );
+    // Active target is immutable even when a new one is saved.
+    await open();
+    await type("100", "#trade-count");
+    await click("Save settings");
+    for (let i = 0; i < 5; i++) {
+      await click("Start trading");
+      await click("Market");
+      await click("Open long position");
+      await click("100%");
+    }
+    assert.equal(records()[0].tradeLimit, 5);
+    assert.equal(records()[0].trades.length, 5);
+    assert.match(modal().textContent!, /5 \/ 5/);
+    await close();
+    await click("New game");
+    assert.equal(
+      doc.querySelector(".game-progress")?.textContent?.trim(),
+      "00 / 100",
+    );
   } finally {
     act(() => root.unmount());
     dom.window.close();

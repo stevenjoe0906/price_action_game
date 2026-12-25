@@ -14,7 +14,7 @@ This specification incorporates the decisions agreed on October 20, 2026. The im
 ## Game and trades
 
 - A game starts with a configurable **10–100,000 USDT integer** balance (default 10,000), carrying across every chart refresh.
-- Classic Mode ends after **30 fully closed position cycles** or immediately on liquidation. Partial closes and additions belong to the same trade; unfilled/canceled orders count as zero. A reversal completes the old trade; the 30th exit cancels remaining orders and prevents a new position, including the excess of a reversal.
+- Classic Mode ends after **5–100 fully closed position cycles (default 30)** or immediately on liquidation. Partial closes and additions belong to the same trade; unfilled/canceled orders count as zero. A reversal completes the old trade; the configured final exit cancels remaining orders and prevents a new position, including the excess of a reversal.
 - Initially show no chart; provide Start New Game. Each new chart randomly selects among markets with enough data for the configured interval, then chooses a random historical start at or after **2022-01-01 00:00 UTC** or the instrument's listing date, whichever is later, before the latest available fully closed candle. Load 500–1,500 initial candles and normalize their final close to 100. Keep dates and the symbol hidden during active replay; reveal actual values when the chart or game ends.
 - **Refresh chart** is unlimited and available only when there is no position or pending order and the game is unfinished. Refreshing preserves balance, fees, trades and accumulated journal images, resets chart drawings and fills displayed on the chart, and does not count as a trade. A failed data load leaves the current chart intact.
 - No fixed future-candle limit. Reaching the last available closed candle cancels pending orders and closes the position at the last visible price with normal execution costs. Refresh to continue unless the game has finished.
@@ -77,7 +77,8 @@ This specification incorporates the decisions agreed on October 20, 2026. The im
 
 ## Settings and persistence
 
-- Starting balance: integer from 10 to 100,000 USDT (Classic default 10,000; Challenge default 5,000; independent settings). Changes apply to the next new game or restart; the current game retains its captured starting balance.
+- Starting balance: shared integer from 10 to 100,000 USDT (default 10,000). Legacy independent balances migrate from the previously selected mode. Changes apply to the next new game or restart; the current game retains its captured starting balance.
+- Classic trade count: integer from 5 to 100 (default 30), captured at game creation and saved with the summary.
 - Risk default 1%; intervals: **5m, 15m, 30m, 1h, 4h, 1d**, default 5m.
 - New interval selection applies to the next chart, without replacing an active chart mid-position.
 - Provide a persistent Light/Dark switch affecting the interface, native chart, and drawing colors.
@@ -148,7 +149,7 @@ Provide Off (default), Weak, and Strong modes in the drawing toolbar. Use an ico
 ## Challenge Mode v1
 
 - Select Classic or Challenge before starting; settings apply only to the next game. Preserve Classic behavior and classify legacy records as Classic.
-- Challenge defaults: starting balance 5,000 USDT, static maximum drawdown 3% (150 USDT), target profit 10% (500 USDT). Max drawdown and target profit have editable percent and USDT fields synchronized both ways; balance edits preserve percentages.
+- Common settings include mode, starting balance (initial default 10,000 USDT), risk, interval, appearance, display size and order-fill sound. Classic has a trade count setting (5–100, default 30); Challenge has static maximum drawdown 3% and target profit 10% by default. Threshold amounts are derived from the shared starting balance. Max drawdown and target profit have editable percent and USDT fields synchronized both ways; balance edits preserve percentages.
 - Failure when equity (balance plus unrealized P&L, including paid fees) reaches or falls below the initial balance minus max drawdown. Evaluate fills and candle extremes conservatively, respecting closer protective exits and gaps.
 - Pass when realized balance including trading fees reaches or exceeds starting balance plus target profit. Failure takes precedence if both conditions are met at the same event. No trade count cap, time limit, daily limit or consistency rules.
 - On completion stop replay/held stepping, cancel orders, close remaining exposure with normal execution costs, capture exit chart, and save exactly one summary. Liquidation fails; restart archives an abandoned challenge unless settlement triggers an outcome. Refresh chart preserves balance and rules.

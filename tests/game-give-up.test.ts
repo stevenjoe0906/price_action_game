@@ -113,7 +113,7 @@ test("giving up discards current trades, screenshots, position and orders withou
     await act(async () => root.render(createElement(TradingGame)));
     for (const [mode, balance] of [
       ["Classic", "$10,000.00"],
-      ["Challenge", "$5,000.00"],
+      ["Challenge", "$10,000.00"],
     ] as const) {
       assert.ok(button("Give up").disabled);
       await click(mode, doc.querySelector(".empty-chart")!);
@@ -176,7 +176,7 @@ test("giving up discards current trades, screenshots, position and orders withou
     }
     await click("Start a new game");
     assert.equal(row("Trades"), "0");
-    assert.equal(row("Balance"), "$5,000.00");
+    assert.equal(row("Balance"), "$10,000.00");
     assert.equal(localStorage.getItem("pa-summaries"), savedJson);
   } finally {
     act(() => root.unmount());

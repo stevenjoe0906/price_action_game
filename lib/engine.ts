@@ -12,7 +12,18 @@ export const FEE = 0.0005;
 export const SLIPPAGE = 0.0001;
 export const MAINTENANCE = 0.005;
 export const INITIAL_BALANCE = 10_000;
+/** Default and inclusive limits for a Classic game's completed position cycles. */
 export const TRADES_PER_GAME = 30;
+export const MIN_TRADE_LIMIT = 5;
+export const MAX_TRADE_LIMIT = 100;
+export const validTradeLimit = (value: unknown): value is number =>
+  typeof value === "number" &&
+  Number.isInteger(value) &&
+  value >= MIN_TRADE_LIMIT &&
+  value <= MAX_TRADE_LIMIT;
+/** Older Classic records used a fixed target of 30. */
+export const tradeLimitOf = (record: { tradeLimit?: number }) =>
+  validTradeLimit(record.tradeLimit) ? record.tradeLimit : TRADES_PER_GAME;
 export const MIN_STARTING_BALANCE = 10;
 export const MAX_STARTING_BALANCE = 100_000;
 export const validStartingBalance = (value: unknown): value is number =>
@@ -96,6 +107,7 @@ export type Fill = {
 export type Game = {
   mode?: GameMode;
   challenge?: ChallengeConfig;
+  tradeLimit?: number;
   outcome?: ChallengeOutcome;
   peakEquity?: number;
   maxEquityDrawdown?: number;
@@ -162,6 +174,7 @@ export function createGame(
   startingBalance = INITIAL_BALANCE,
   source?: TradeSource,
   challenge?: ChallengeConfig,
+  tradeLimit = TRADES_PER_GAME,
 ): Game {
   if (!validStartingBalance(startingBalance))
     throw new Error(
@@ -175,6 +188,8 @@ export function createGame(
     throw new Error(
       "Enter valid challenge balance, drawdown and profit target.",
     );
+  if (!challenge && !validTradeLimit(tradeLimit))
+    throw new Error("Trade count must be a whole number from 5 to 100.");
   return {
     mode: challenge ? "challenge" : "classic",
     ...(challenge
@@ -183,7 +198,7 @@ export function createGame(
           peakEquity: startingBalance,
           maxEquityDrawdown: 0,
         }
-      : {}),
+      : { tradeLimit }),
     startingBalance,
     balance: startingBalance,
     fees: 0,
@@ -257,10 +272,10 @@ function close(g: Game, qty: number, price: number, reason: string) {
       balance: g.balance,
     });
     g.position = null;
-    if (!g.challenge && g.trades.length >= TRADES_PER_GAME) {
+    if (!g.challenge && g.trades.length >= tradeLimitOf(g)) {
       g.orders = [];
       g.status = "finished";
-      g.notice = "30 trades completed. Your game has ended.";
+      g.notice = `${tradeLimitOf(g)} trades completed. Your game has ended.`;
     }
   }
 }

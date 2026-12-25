@@ -4,12 +4,16 @@ import {
   validChallenge,
   type GameMode,
   type ChallengeConfig,
+  type ChallengeRules,
   type ChallengeOutcome,
 } from "./challenge";
 import { INTERVALS, type Interval } from "./market";
 import type { Theme } from "./theme";
 import {
   INITIAL_BALANCE,
+  TRADES_PER_GAME,
+  validTradeLimit,
+  tradeLimitOf,
   validStartingBalance,
   startingBalanceOf,
   type Game,
@@ -27,8 +31,9 @@ export const DISPLAY_SIZES = {
 } as const;
 export type DisplaySize = keyof typeof DISPLAY_SIZES;
 export type Settings = {
-  mode?: GameMode;
-  challenge?: ChallengeConfig;
+  mode: GameMode;
+  challenge: ChallengeRules;
+  tradeLimit: number;
   startingBalance: number;
   risk: number;
   interval: Interval;
@@ -53,6 +58,7 @@ export type Summary = {
   outcome?: ChallengeOutcome;
   maxEquityDrawdown?: number;
   startingBalance?: number;
+  tradeLimit?: number;
   id: string;
   date: string;
   balance: number;
@@ -65,6 +71,12 @@ export type Summary = {
   trades: Trade[];
 };
 export const defaults: Settings = {
+  mode: "classic",
+  tradeLimit: TRADES_PER_GAME,
+  challenge: {
+    maxDrawdownPercent: DEFAULT_CHALLENGE.maxDrawdownPercent,
+    targetProfitPercent: DEFAULT_CHALLENGE.targetProfitPercent,
+  },
   startingBalance: INITIAL_BALANCE,
   risk: 1,
   interval: "5m",
@@ -72,6 +84,16 @@ export const defaults: Settings = {
   theme: "dark",
   fillSound: true,
 };
+/** Capture the common balance in a new Challenge game, never in the preferences. */
+export function challengeConfigOf(
+  settings: Pick<Settings, "startingBalance" | "challenge">,
+): ChallengeConfig {
+  return {
+    startingBalance: settings.startingBalance,
+    maxDrawdownPercent: settings.challenge.maxDrawdownPercent,
+    targetProfitPercent: settings.challenge.targetProfitPercent,
+  };
+}
 export function loadSettings(): Settings {
   try {
     const s = JSON.parse(localStorage.getItem("pa-settings") ?? "null");
@@ -83,20 +105,29 @@ export function loadSettings(): Settings {
       !INTERVALS.includes(s.interval)
     )
       return defaults;
+    const mode = modeOf(s);
+    // Legacy settings had separate balances. Preserve the selected mode's
+    // balance once, then use a single common balance for both modes.
+    const legacy = !Object.hasOwn(s, "tradeLimit");
+    const startingBalance =
+      legacy && mode === "challenge"
+        ? validStartingBalance(s.challenge?.startingBalance)
+          ? s.challenge.startingBalance
+          : DEFAULT_CHALLENGE.startingBalance
+        : validStartingBalance(s.startingBalance)
+          ? s.startingBalance
+          : defaults.startingBalance;
+    const challenge = {
+      maxDrawdownPercent: s.challenge?.maxDrawdownPercent,
+      targetProfitPercent: s.challenge?.targetProfitPercent,
+    };
     return {
-      ...(s.mode === "classic" || s.mode === "challenge"
-        ? { mode: s.mode }
-        : {}),
-      ...(s.challenge
-        ? {
-            challenge: validChallenge(s.challenge)
-              ? s.challenge
-              : { ...DEFAULT_CHALLENGE },
-          }
-        : {}),
-      startingBalance: validStartingBalance(s.startingBalance)
-        ? s.startingBalance
-        : defaults.startingBalance,
+      mode,
+      startingBalance,
+      tradeLimit: tradeLimitOf(s),
+      challenge: validChallenge({ ...challenge, startingBalance })
+        ? challenge
+        : { ...defaults.challenge },
       risk: s.risk,
       interval: s.interval,
       theme:
@@ -132,13 +163,23 @@ export function loadSummaries(): Summary[] {
   }
 }
 export function saveSettings(s: Settings) {
-  if (s.challenge && !validChallenge(s.challenge))
-    throw new Error("Invalid challenge configuration.");
   if (!validStartingBalance(s.startingBalance))
     throw new Error(
       "Starting balance must be a whole number from 10 to 100,000 USDT.",
     );
-  localStorage.setItem("pa-settings", JSON.stringify(s));
+  if (!validTradeLimit(s.tradeLimit))
+    throw new Error("Trade count must be a whole number from 5 to 100.");
+  if (!validChallenge(challengeConfigOf(s)))
+    throw new Error("Invalid challenge configuration.");
+  // Write only the mode-specific thresholds, not a second balance.
+  const { maxDrawdownPercent, targetProfitPercent } = s.challenge;
+  localStorage.setItem(
+    "pa-settings",
+    JSON.stringify({
+      ...s,
+      challenge: { maxDrawdownPercent, targetProfitPercent },
+    }),
+  );
 }
 export function summarize(g: Game): Summary {
   return {
@@ -153,7 +194,7 @@ export function summarize(g: Game): Summary {
           outcome: g.outcome,
           maxEquityDrawdown: g.maxEquityDrawdown,
         }
-      : {}),
+      : { tradeLimit: tradeLimitOf(g) }),
     startingBalance: startingBalanceOf(g),
     balance: g.balance,
     net: g.balance - startingBalanceOf(g),
