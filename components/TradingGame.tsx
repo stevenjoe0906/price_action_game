@@ -1,6 +1,10 @@
 "use client";
 import dynamic from "next/dynamic";
-import { averageRatio, formatRatio, profitLossRatio } from "@/lib/trade-ratio";
+import {
+  averageRatio,
+  formatRatio,
+  formatRiskMultiple,
+} from "@/lib/trade-ratio";
 import SummaryExport from "./SummaryExport";
 import TradeScreenshot from "./TradeScreenshot";
 import {
@@ -922,6 +926,13 @@ export default function TradingGame() {
       setError(e instanceof Error ? e.message : "Order rejected.");
     }
   };
+  const updateDraftProtectionInput = (
+    kind: DraftProtectionKind,
+    value: string,
+  ) => {
+    (kind === "sl" ? setSl : setTp)(value);
+    setDraftVisible((current) => ({ ...current, [kind]: true }));
+  };
   const revealDraftProtection = (kind: DraftProtectionKind, price: number) => {
     if (
       !ticket ||
@@ -1036,6 +1047,9 @@ export default function TradingGame() {
     riskAmount,
     draftVisible,
   ]);
+  const draftRatio = lines.find(
+    (line) => line.id === "draft-entry",
+  )?.plannedRatio;
   const upnl = game ? unrealized(game) : 0;
   const closed = game?.trades ?? [];
   const wins = closed.filter((t) => t.net > 0).length;
@@ -1719,14 +1733,14 @@ export default function TradingGame() {
                   <PriceInput
                     label="Stop loss"
                     value={sl}
-                    set={setSl}
+                    set={(value) => updateDraftProtectionInput("sl", value)}
                     hint="Required"
                     accent="red"
                   />
                   <PriceInput
                     label="Take profit"
                     value={tp}
-                    set={setTp}
+                    set={(value) => updateDraftProtectionInput("tp", value)}
                     hint="Optional"
                     accent="green"
                   />
@@ -1762,19 +1776,12 @@ export default function TradingGame() {
                       {orderCosts ? `−$${money(orderCosts.loss)}` : "—"}
                     </strong>
                   </div>
-                  <div title="Planned gross profit : loss, before fees and exit slippage">
-                    <span>Est. TP/SL ratio</span>
-                    <strong>
-                      {formatRatio(
-                        profitLossRatio(
-                          side,
-                          plannedEntry,
-                          +sl,
-                          tp.trim() ? +tp : null,
-                        ),
-                      )}
-                    </strong>
-                  </div>
+                  {draftRatio != null && (
+                    <div title="Planned gross reward relative to risk, before fees and exit slippage">
+                      <span>Est. TP/SL ratio</span>
+                      <strong>{formatRiskMultiple(draftRatio)}</strong>
+                    </div>
+                  )}
                 </div>
                 <button
                   className={`finish-button submit-order ${side}`}
@@ -2640,7 +2647,7 @@ function PriceInput({
           placeholder="—"
           value={value}
           disabled={disabled}
-          onChange={(e) => set(e.target.value)}
+          onInput={(e) => set(e.currentTarget.value)}
         />
         <span>{disabled ? "≈" : ""}</span>
       </div>

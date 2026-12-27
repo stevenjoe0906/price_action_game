@@ -103,8 +103,7 @@ test("restart requires confirmation, retains trade history and rejects storage/d
     assert.ok(!doc.querySelector(".instrument")?.textContent?.includes("SPY"));
     await click("Start trading");
     const risk = doc.querySelector(".risk-box")!;
-    assert.ok(risk.textContent?.includes("Est. TP/SL ratio"));
-    assert.ok(risk.textContent?.includes("2:1"));
+    assert.ok(!risk.textContent?.includes("Est. TP/SL ratio"));
     for (const label of ["Risk per trade", "Est. fee", "Est. loss at SL"]) {
       const row = [...risk.querySelectorAll("div")].find(
         (el) => el.querySelector("span")?.textContent === label,
@@ -117,8 +116,29 @@ test("restart requires confirmation, retains trade history and rejects storage/d
       [...risk.querySelectorAll("div")]
         .find((el) => el.querySelector("span")?.textContent === label)!
         .querySelector("strong")!.textContent;
+    const editProtection = (label: string, value: string) =>
+      act(() => {
+        const input = doc.querySelector<HTMLInputElement>(
+          `input[aria-label="${label}"]`,
+        )!;
+        Object.getOwnPropertyDescriptor(
+          dom.window.HTMLInputElement.prototype,
+          "value",
+        )!.set!.call(input, value);
+        input.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+      });
+    const trigger = +doc.querySelector<HTMLInputElement>(
+      'input[aria-label="Trigger price"]',
+    )!.value;
+    editProtection("Stop loss", String(trigger - 1));
+    assert.ok(!risk.textContent?.includes("Est. TP/SL ratio"));
+    editProtection("Take profit", String(trigger + 0.5));
+    assert.equal(estimate("Est. TP/SL ratio"), "0.5R");
+    editProtection("Take profit", "");
+    assert.ok(!risk.textContent?.includes("Est. TP/SL ratio"));
     const originalFee = estimate("Est. fee");
     await click("Market");
+    assert.ok(!risk.textContent?.includes("Est. TP/SL ratio"));
     assert.notEqual(estimate("Est. fee"), originalFee);
     await click("Open long position");
     assert.ok(doc.querySelector(".position-pnl"));

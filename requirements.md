@@ -102,7 +102,7 @@ This specification incorporates the decisions agreed on October 20, 2026. The im
 
 - Missing position exits expose Add SL/Add TP in the padded sidebar and SL/TP buttons beside the average-entry chart label. Restore valid defaults from the current market without submitting a new entry; allow custom prices with inline directional validation. Chart text and action buttons must occupy separate non-overlapping slots outside the price axis.
 
-- Draft TP/SL chart lines start hidden; keep their ticket prices for risk sizing/validation. Small TP and SL handles on the entry/trigger line reveal the current level on click or place it on drag; cancellation restores the pre-drag value and visibility. Show live planned gross reward:risk (reward : 1) on the trigger label, and keep net P&L estimates on revealed exit lines.
+- Draft TP/SL chart lines start hidden; keep their ticket prices for risk sizing/validation. Small TP and SL handles on the entry/trigger line reveal the current level on click or place it on drag; cancellation restores the pre-drag value and visibility. Show the live planned gross reward-to-risk multiple (e.g. 2R, 0.5R) on the trigger label and order ticket only once both levels have been explicitly set and are valid; manual ticket edits also reveal that level. Keep net P&L estimates on revealed exit lines.
 
 - Position SL/TP action labels must track live drag previews on every pointer move and restore on cancellation, matching the native line and price field. Use a faint neutral current-price guide, distinct from order/protection lines in both themes. Play and held Next/Right Arrow share the selected 1×–20× multiplier, including speed changes during a hold; Next still advances immediately on press.
 

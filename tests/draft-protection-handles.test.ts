@@ -35,7 +35,7 @@ test("draft brackets are hidden by default, ratio follows the sizing entry, and 
         lines.filter(isVisibleChartLine).map((line) => line.id),
         ["draft-entry"],
       );
-      assert.equal(lines[0].plannedRatio, 3);
+      assert.equal(lines[0].plannedRatio, null);
       assert.equal(
         lines[1].price,
         setup.stopLoss,
@@ -50,20 +50,38 @@ test("draft brackets are hidden by default, ratio follows the sizing entry, and 
         revealed.filter(isVisibleChartLine).map((line) => line.id),
         ["draft-entry", "draft-tp"],
       );
-      const missing = draftChartLines({ ...setup, takeProfit: null }, palette);
+      assert.equal(revealed[0].plannedRatio, null);
+      const both = { sl: true, tp: true };
+      assert.equal(
+        draftChartLines(
+          { ...setup, visible: { sl: true, tp: false } },
+          palette,
+        )[0].plannedRatio,
+        null,
+      );
+      assert.equal(
+        draftChartLines({ ...setup, visible: both }, palette)[0].plannedRatio,
+        3,
+      );
+      const missing = draftChartLines(
+        { ...setup, takeProfit: null, visible: both },
+        palette,
+      );
       assert.equal(missing[0].plannedRatio, null);
       const fallback = draftProtectionLaunchPrice(missing[2]);
       assert.ok((fallback - setup.plannedEntry) * d > 0);
       assert.equal(
-        draftChartLines({ ...setup, stopLoss: setup.plannedEntry }, palette)[0]
-          .plannedRatio,
+        draftChartLines(
+          { ...setup, stopLoss: setup.plannedEntry, visible: both },
+          palette,
+        )[0].plannedRatio,
         null,
       );
     }
   }
 });
 
-test("entry handles reveal and drag protection independently, update R:R, restore canceled drafts, and support keyboard activation", () => {
+test("entry handles reveal and drag protection independently, show R multiples only for both valid levels, restore canceled drafts, and support keyboard activation", () => {
   const dom = new JSDOM('<div id="app"></div>');
   const old = new Map<string, PropertyDescriptor | undefined>();
   for (const [key, value] of Object.entries({
@@ -178,7 +196,8 @@ test("entry handles reveal and drag protection independently, update R:R, restor
   }
   const button = (label: string) =>
     doc.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)!;
-  const ratio = () => doc.querySelector(".chart-control-ratio")!.textContent;
+  const ratio = () =>
+    doc.querySelector(".chart-control-ratio")?.textContent ?? null;
   const trigger = () => doc.querySelector('[aria-label="TRIGGER"]')!;
   const pointer = (target: Element, type: string, y: number) =>
     act(() =>
@@ -204,7 +223,7 @@ test("entry handles reveal and drag protection independently, update R:R, restor
     act(() => root.render(createElement(Harness, { key: String(noTP), noTP })));
   try {
     render();
-    assert.equal(ratio(), "R:R 2:1");
+    assert.equal(ratio(), null);
     assert.equal(doc.querySelector('[aria-label="ORDER SL"]'), null);
     assert.equal(doc.querySelector('[aria-label="ORDER TP"]'), null);
     const slHandle = () => button("Drag order stop loss from entry");
@@ -215,17 +234,17 @@ test("entry handles reveal and drag protection independently, update R:R, restor
     assert.equal(doc.querySelector('[aria-label="ORDER SL"]'), null);
     pointer(trigger(), "pointermove", 85);
     assert.equal(latest.tp, 115);
-    assert.equal(ratio(), "R:R 3:1");
+    assert.equal(ratio(), null);
     assert.equal(button("Confirm buy order").disabled, true);
     cancel();
     assert.equal(latest.tp, 110);
-    assert.equal(ratio(), "R:R 2:1");
+    assert.equal(ratio(), null);
     assert.equal(doc.querySelector('[aria-label="ORDER TP"]'), null);
     pointer(slHandle(), "pointerdown", 100);
     pointer(trigger(), "pointermove", 110);
     pointer(trigger(), "pointerup", 110);
     assert.equal(latest.sl, 90);
-    assert.equal(ratio(), "R:R 1:1");
+    assert.equal(ratio(), null);
     assert.ok(doc.querySelector('[aria-label="ORDER SL"]'));
     assert.equal(button("Confirm buy order").disabled, false);
     act(() => tpHandle().click());
@@ -233,17 +252,29 @@ test("entry handles reveal and drag protection independently, update R:R, restor
     assert.equal(latest.tp, 110);
     assert.equal(commits, 1);
     assert.equal(submissions, 0);
+    assert.equal(ratio(), "1R");
+    pointer(tpHandle(), "pointerdown", 100);
+    pointer(trigger(), "pointermove", 80);
+    assert.equal(ratio(), "2R");
+    pointer(trigger(), "pointermove", 95);
+    assert.equal(ratio(), "0.5R");
+    pointer(trigger(), "pointermove", 101);
+    assert.equal(ratio(), null, "wrong-side TP suppresses the ratio");
+    cancel();
+    assert.equal(ratio(), "1R", "cancel restores the prior valid ratio");
     render(true);
-    assert.equal(ratio(), "R:R —");
+    assert.equal(ratio(), null);
     pointer(tpHandle(), "pointerdown", 100);
     pointer(trigger(), "pointermove", 85);
     cancel();
     assert.equal(latest.tp, null);
     assert.equal(doc.querySelector('[aria-label="ORDER TP"]'), null);
-    assert.equal(ratio(), "R:R —");
+    assert.equal(ratio(), null);
     act(() => tpHandle().click());
     assert.equal(latest.tp, 101);
-    assert.equal(ratio(), "R:R 0.2:1");
+    assert.equal(ratio(), null);
+    act(() => slHandle().click());
+    assert.equal(ratio(), "0.2R");
   } finally {
     act(() => root.unmount());
     dom.window.close();

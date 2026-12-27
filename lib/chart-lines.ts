@@ -102,7 +102,10 @@ export function draftChartLines(
       draggable: type !== "market",
       cancelLabel: "Cancel order ticket",
       submitSide: side,
-      plannedRatio: profitLossRatio(side, plannedEntry, stopLoss, takeProfit),
+      plannedRatio:
+        visible.sl && visible.tp
+          ? profitLossRatio(side, plannedEntry, stopLoss, takeProfit)
+          : null,
     },
     ...(["sl", "tp"] as const).map((kind) => ({
       id: `draft-${kind}`,

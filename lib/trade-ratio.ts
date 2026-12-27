@@ -32,3 +32,7 @@ export function averageRatio(
 }
 export const formatRatio = (ratio: number | null | undefined) =>
   ratio != null && Number.isFinite(ratio) ? `${+ratio.toFixed(2)}:1` : "—";
+
+/** Compact R-multiple for a draft's planned gross reward relative to its risk. */
+export const formatRiskMultiple = (ratio: number | null | undefined) =>
+  ratio != null && Number.isFinite(ratio) ? `${+ratio.toFixed(2)}R` : "—";

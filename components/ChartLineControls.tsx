@@ -8,7 +8,7 @@ import {
   type ChartLine,
   type DraftProtectionKind,
 } from "@/lib/chart-lines";
-import { formatRatio } from "@/lib/trade-ratio";
+import { formatRiskMultiple } from "@/lib/trade-ratio";
 
 export default function ChartLineControls({
   line,
@@ -109,13 +109,13 @@ export default function ChartLineControls({
           {formatChartPnl(line.unrealizedPnl)}
         </span>
       )}
-      {line.plannedRatio !== undefined && (
+      {line.plannedRatio != null && (
         <span
           className="chart-control-ratio"
           title="Planned gross reward-to-risk ratio (reward : 1, before fees and slippage)"
-          aria-label={`Planned reward-to-risk ratio: ${formatRatio(line.plannedRatio)}`}
+          aria-label={`Planned reward-to-risk ratio: ${formatRiskMultiple(line.plannedRatio)}`}
         >
-          R:R {formatRatio(line.plannedRatio)}
+          {formatRiskMultiple(line.plannedRatio)}
         </span>
       )}
       {line.submitSide &&

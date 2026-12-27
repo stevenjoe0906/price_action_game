@@ -1,6 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { profitLossRatio, averageRatio, formatRatio } from "../lib/trade-ratio";
+import {
+  profitLossRatio,
+  averageRatio,
+  formatRatio,
+  formatRiskMultiple,
+} from "../lib/trade-ratio";
 import {
   createGame,
   submitOrder,
@@ -28,6 +33,11 @@ test("planned profit:loss uses directional prices and handles missing/invalid pr
   assert.equal(formatRatio(5), "5:1");
   assert.equal(formatRatio(1.234), "1.23:1");
   assert.equal(formatRatio(null), "—");
+  assert.equal(formatRiskMultiple(1), "1R");
+  assert.equal(formatRiskMultiple(2), "2R");
+  assert.equal(formatRiskMultiple(0.5), "0.5R");
+  assert.equal(formatRiskMultiple(1.234), "1.23R");
+  assert.equal(formatRiskMultiple(null), "—");
   assert.equal(
     averageRatio([
       {},
