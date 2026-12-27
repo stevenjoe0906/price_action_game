@@ -136,6 +136,26 @@ test("restart requires confirmation, retains trade history and rejects storage/d
     assert.equal(estimate("Est. TP/SL ratio"), "0.5R");
     editProtection("Take profit", "");
     assert.ok(!risk.textContent?.includes("Est. TP/SL ratio"));
+    editProtection("Stop loss", String(trigger + 1));
+    assert.ok(button("Place long order"));
+    editProtection("Take profit", String(trigger - 0.5));
+    assert.ok(button("Place short order"));
+    assert.equal(button("Limit").getAttribute("aria-selected"), "true");
+    const inputValue = (label: string) =>
+      +doc.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!
+        .value;
+    assert.equal(inputValue("Entry price"), trigger);
+    assert.equal(inputValue("Stop loss"), trigger + 1);
+    assert.equal(inputValue("Take profit"), trigger - 0.5);
+    assert.equal(estimate("Est. TP/SL ratio"), "0.5R");
+    assert.equal(doc.querySelector(".position-pnl"), null);
+    editProtection("Take profit", String(trigger + 0.5));
+    assert.ok(button("Place short order"));
+    editProtection("Stop loss", String(trigger - 1));
+    assert.ok(button("Place long order"));
+    assert.equal(button("Stop market").getAttribute("aria-selected"), "true");
+    assert.equal(inputValue("Trigger price"), trigger);
+    assert.equal(estimate("Est. TP/SL ratio"), "0.5R");
     const originalFee = estimate("Est. fee");
     await click("Market");
     assert.ok(!risk.textContent?.includes("Est. TP/SL ratio"));

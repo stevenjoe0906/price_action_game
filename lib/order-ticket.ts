@@ -1,4 +1,5 @@
 import { FEE, slip, type OrderType, type Side } from "./engine";
+import { profitLossRatio } from "./trade-ratio";
 export const ORDER_TYPES: readonly OrderType[] = [
   "stop",
   "stop-limit",
@@ -38,6 +39,35 @@ export function orderDraft(side: Side, type: ChartOrderType, price: number) {
     tp: +(price * (side === "long" ? 1.01 : 0.99)).toFixed(6),
   };
 }
+/**
+ * A completed draft bracket can request the opposite side without resetting any
+ * of its prices. At a fixed entry, a buy stop becomes a sell limit (and vice
+ * versa); the valid pending type depends on the new side and current market.
+ * Market entries retain their type and must also bracket the modeled fill.
+ */
+export function reverseDraftOrder(input: {
+  side: Side;
+  type: OrderType;
+  entry: number;
+  last: number;
+  sl: number;
+  tp: number | null;
+  visible: { sl: boolean; tp: boolean };
+}): { side: Side; type: OrderType } | null {
+  const { side, type, entry, last, sl, tp, visible } = input;
+  if (!visible.sl || !visible.tp || !Number.isFinite(last) || last <= 0)
+    return null;
+  const opposite = side === "long" ? "short" : "long";
+  if (profitLossRatio(opposite, entry, sl, tp) === null) return null;
+  if (type === "market") {
+    return profitLossRatio(opposite, slip(last, opposite), sl, tp) === null
+      ? null
+      : { side: opposite, type };
+  }
+  const limit = opposite === "long" ? entry <= last : entry >= last;
+  return { side: opposite, type: limit ? "limit" : "stop" };
+}
+
 export const orderTypeLabel = (type: OrderType) =>
   ({
     market: "Market",

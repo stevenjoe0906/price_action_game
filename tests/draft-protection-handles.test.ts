@@ -12,6 +12,8 @@ import {
   isVisibleChartLine,
   type DraftProtectionKind,
 } from "../lib/chart-lines";
+import { reverseDraftOrder } from "../lib/order-ticket";
+import type { OrderType, Side } from "../lib/engine";
 import { createLineDrag, type LinePreview } from "../lib/line-drag";
 import { CHART_THEMES } from "../lib/theme";
 
@@ -102,16 +104,24 @@ test("entry handles reveal and drag protection independently, show R multiples o
   let commits = 0;
   let submissions = 0;
   function Harness({ noTP = false }: { noTP?: boolean }) {
+    const [direction, setDirection] = useState<{ side: Side; type: OrderType }>(
+      {
+        side: "long",
+        type: "stop",
+      },
+    );
     const [sl, setSL] = useState(95);
     const [tp, setTP] = useState<number | null>(noTP ? null : 110);
     const [visible, setVisible] = useState(hiddenDraftProtection);
     const [preview, setPreview] = useState<LinePreview | null>(null);
     const rollback = useRef<(() => void) | null>(null);
     latest = { sl, tp };
+    const setup = { ...direction, entry: 100, last: 99, sl, tp, visible };
+    const currentSetup = useRef(setup);
+    currentSetup.current = setup;
     const lines = draftChartLines(
       {
-        side: "long",
-        type: "stop",
+        ...direction,
         entry: 100,
         plannedEntry: 100,
         stopLoss: sl,
@@ -131,8 +141,16 @@ test("entry handles reveal and drag protection independently, show R multiples o
           setPrice(line.id === "draft-sl" ? "sl" : "tp", line.price);
           setPreview(line);
         },
-        commit: () => {
+        commit: (line) => {
           commits++;
+          const kind = line.id === "draft-sl" ? "sl" : "tp";
+          const setup = currentSetup.current;
+          const reversed = reverseDraftOrder({
+            ...setup,
+            [kind]: line.price,
+            visible: { ...setup.visible, [kind]: true },
+          });
+          if (reversed) setDirection(reversed);
         },
         finish: () => setPreview(null),
       }),
@@ -198,7 +216,8 @@ test("entry handles reveal and drag protection independently, show R multiples o
     doc.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)!;
   const ratio = () =>
     doc.querySelector(".chart-control-ratio")?.textContent ?? null;
-  const trigger = () => doc.querySelector('[aria-label="TRIGGER"]')!;
+  const trigger = () =>
+    doc.querySelector('[aria-label="TRIGGER"], [aria-label="ENTRY"]')!;
   const pointer = (target: Element, type: string, y: number) =>
     act(() =>
       target.dispatchEvent(
@@ -275,6 +294,37 @@ test("entry handles reveal and drag protection independently, show R multiples o
     assert.equal(ratio(), null);
     act(() => slHandle().click());
     assert.equal(ratio(), "0.2R");
+    pointer(slHandle(), "pointerdown", 100);
+    pointer(trigger(), "pointermove", 95);
+    pointer(trigger(), "pointerup", 95);
+    assert.equal(latest.sl, 105);
+    assert.ok(button("Confirm buy order"));
+    assert.equal(ratio(), null);
+    pointer(tpHandle(), "pointerdown", 100);
+    pointer(trigger(), "pointermove", 110);
+    assert.ok(button("Confirm buy order"));
+    cancel();
+    assert.equal(latest.tp, 101);
+    assert.ok(button("Confirm buy order"));
+    pointer(tpHandle(), "pointerdown", 100);
+    pointer(trigger(), "pointermove", 110);
+    pointer(trigger(), "pointerup", 110);
+    assert.deepEqual(latest, { sl: 105, tp: 90 });
+    assert.equal(ratio(), "2R");
+    assert.ok(button("Confirm sell order"));
+    assert.equal(trigger().getAttribute("aria-label"), "ENTRY");
+    pointer(tpHandle(), "pointerdown", 100);
+    pointer(trigger(), "pointermove", 90);
+    pointer(trigger(), "pointerup", 90);
+    assert.ok(button("Confirm sell order"));
+    pointer(slHandle(), "pointerdown", 100);
+    pointer(trigger(), "pointermove", 105);
+    pointer(trigger(), "pointerup", 105);
+    assert.deepEqual(latest, { sl: 95, tp: 110 });
+    assert.equal(ratio(), "2R");
+    assert.ok(button("Confirm buy order"));
+    assert.equal(trigger().getAttribute("aria-label"), "TRIGGER");
+    assert.equal(submissions, 0);
   } finally {
     act(() => root.unmount());
     dom.window.close();

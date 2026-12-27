@@ -97,6 +97,7 @@ import {
   estimateOrderCosts,
   orderDraft,
   orderTypeLabel,
+  reverseDraftOrder,
   ORDER_TYPES,
   DEFAULT_ORDER_TYPE,
   type ChartOrderType,
@@ -926,12 +927,29 @@ export default function TradingGame() {
       setError(e instanceof Error ? e.message : "Order rejected.");
     }
   };
-  const updateDraftProtectionInput = (
-    kind: DraftProtectionKind,
-    value: string,
-  ) => {
+  const commitDraftProtection = (kind: DraftProtectionKind, value: string) => {
     (kind === "sl" ? setSl : setTp)(value);
-    setDraftVisible((current) => ({ ...current, [kind]: true }));
+    const visible = { ...draftVisible, [kind]: true };
+    setDraftVisible(visible);
+    const current = gameRef.current;
+    if (!ticket || !current || current.status !== "active") return;
+    const next = reverseDraftOrder({
+      side,
+      type: orderType,
+      entry: orderType === "market" ? current.last : +entry,
+      last: current.last,
+      sl: +(kind === "sl" ? value : sl),
+      tp: (kind === "tp" ? value : tp).trim()
+        ? +(kind === "tp" ? value : tp)
+        : null,
+      visible,
+    });
+    if (next) {
+      // Do not call changeSide/changeType: they reset all the user's prices.
+      setSide(next.side);
+      setOrderType(next.type);
+      setError("");
+    }
   };
   const revealDraftProtection = (kind: DraftProtectionKind, price: number) => {
     if (
@@ -963,7 +981,9 @@ export default function TradingGame() {
   const onLine = (id: string, p: number) => {
     if (capturing.current || locked.current) return;
     if (id.startsWith("draft-")) {
-      onLinePreview(id, p);
+      if (id === "draft-sl" || id === "draft-tp")
+        commitDraftProtection(id === "draft-sl" ? "sl" : "tp", String(p));
+      else onLinePreview(id, p);
       return;
     }
     const current = gameRef.current;
@@ -1733,14 +1753,14 @@ export default function TradingGame() {
                   <PriceInput
                     label="Stop loss"
                     value={sl}
-                    set={(value) => updateDraftProtectionInput("sl", value)}
+                    set={(value) => commitDraftProtection("sl", value)}
                     hint="Required"
                     accent="red"
                   />
                   <PriceInput
                     label="Take profit"
                     value={tp}
-                    set={(value) => updateDraftProtectionInput("tp", value)}
+                    set={(value) => commitDraftProtection("tp", value)}
                     hint="Optional"
                     accent="green"
                   />
