@@ -2627,14 +2627,6 @@ select {
   touch-action: none;
   user-select: none;
 }
-.chart-control-drag:hover,
-.chart-line-controls.is-dragging .chart-control-drag {
-  background: var(--panel-raised);
-}
-.chart-control-drag:focus-visible {
-  outline: 2px solid currentColor;
-  outline-offset: -2px;
-}
 .chart-line-cancel,
 .chart-add-protection,
 .chart-order-confirm {
@@ -2674,11 +2666,6 @@ select {
   touch-action: none;
   user-select: none;
 }
-.chart-draft-protection:hover,
-.chart-draft-protection:focus-visible {
-  outline: 2px solid currentColor;
-  outline-offset: -2px;
-}
 .chart-order-confirm {
   padding: 0 10px;
   font-weight: 600;
@@ -2690,11 +2677,6 @@ select {
 .chart-order-confirm.short {
   color: var(--red);
   background: color-mix(in srgb, var(--red) 16%, var(--panel));
-}
-.chart-order-confirm:hover:not(:disabled),
-.chart-order-confirm:focus-visible {
-  outline: 2px solid currentColor;
-  outline-offset: -2px;
 }
 .chart-order-confirm:disabled {
   opacity: 0.5;
@@ -2728,10 +2710,28 @@ select {
   line-height: 1.5;
 }
 
-.chart-line-cancel:hover,
-.chart-line-cancel:focus-visible {
-  background: var(--panel-raised);
-  outline: 2px solid var(--accent);
+/* Use a solid hover/focus fill instead of expanding or outlining the
+   compact chart controls. Use the same high-contrast palette in either theme. */
+.chart-line-controls button:not(:disabled):is(:hover, :focus-visible),
+.chart-line-controls.is-dragging .chart-control-drag {
+  background: #40535b;
+  color: #fff;
+  outline: none;
+  filter: none;
+}
+.chart-line-controls
+  :is(.chart-order-confirm.long, .chart-add-protection.tp):not(:disabled):is(
+    :hover,
+    :focus-visible
+  ) {
+  background: #11664f;
+}
+.chart-line-controls
+  :is(.chart-order-confirm.short, .chart-add-protection.sl):not(:disabled):is(
+    :hover,
+    :focus-visible
+  ) {
+  background: #a73744;
 }
 
 .chart-indicators {
