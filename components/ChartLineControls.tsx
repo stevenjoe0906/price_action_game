@@ -111,15 +111,19 @@ export default function ChartLineControls({
           {formatChartPnl(line.unrealizedPnl)}
         </span>
       )}
-      {line.plannedRatio != null && (
+      {line.plannedRatio != null ? (
         <span
           className="chart-control-ratio"
-          title="Planned gross reward-to-risk ratio (reward : 1, before fees and slippage)"
+          title={`Planned gross reward-to-risk: ${formatRiskMultiple(line.plannedRatio)} (before fees and slippage)`}
           aria-label={`Planned reward-to-risk ratio: ${formatRiskMultiple(line.plannedRatio)}`}
         >
           {formatRiskMultiple(line.plannedRatio)}
         </span>
-      )}
+      ) : line.submitSide && line.draftProtectionHandles?.length === 0 ? (
+        // Both exit lines are set. Reserve the same width when the entry
+        // temporarily crosses either exit, without displaying an invalid ratio.
+        <span className="chart-control-ratio-placeholder" aria-hidden="true" />
+      ) : null}
       {line.submitSide &&
         onDraftProtectionDrag &&
         (["tp", "sl"] as const)

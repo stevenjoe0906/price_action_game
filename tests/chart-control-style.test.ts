@@ -88,3 +88,33 @@ test("chart button hover and keyboard focus use dark fills, white text and uncha
     dom.window.close();
   }
 });
+
+test("R multiple and its hidden placeholder retain identical fixed width as the value changes", () => {
+  const css = readFileSync("app/globals.css", "utf8");
+  const dom = new JSDOM(`<style>${css}</style><div class="chart-line-controls">
+    <span class="chart-control-ratio">1R</span>
+    <span class="chart-control-ratio-placeholder" aria-hidden="true"></span>
+  </div>`);
+  try {
+    const ratio = dom.window.document.querySelector(".chart-control-ratio")!;
+    const placeholder = dom.window.document.querySelector(
+      ".chart-control-ratio-placeholder",
+    )!;
+    for (const value of ["1R", "0.5R", "12.34R", "123456789R"]) {
+      ratio.textContent = value;
+      const style = dom.window.getComputedStyle(ratio);
+      assert.equal(style.width, "76px");
+      assert.equal(style.flexBasis, "76px");
+      assert.equal(style.flexShrink, "0");
+      assert.equal(style.textAlign, "center");
+      assert.equal(style.textOverflow, "ellipsis");
+    }
+    const empty = dom.window.getComputedStyle(placeholder);
+    assert.equal(empty.width, "76px");
+    assert.equal(empty.flexBasis, "76px");
+    assert.equal(empty.flexShrink, "0");
+    assert.equal(empty.visibility, "hidden");
+  } finally {
+    dom.window.close();
+  }
+});

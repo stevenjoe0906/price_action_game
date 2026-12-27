@@ -259,6 +259,7 @@ test("entry handles reveal and drag protection independently, show R multiples o
   try {
     render();
     assert.equal(ratio(), null);
+    assert.equal(doc.querySelector(".chart-control-ratio-placeholder"), null);
     assert.equal(doc.querySelector('[aria-label="ORDER SL"]'), null);
     assert.equal(doc.querySelector('[aria-label="ORDER TP"]'), null);
     const slHandle = () => button("Drag order stop loss from entry");
@@ -320,8 +321,16 @@ test("entry handles reveal and drag protection independently, show R multiples o
     assert.equal(ratio(), "0.5R");
     pointer(trigger(), "pointermove", 101);
     assert.equal(ratio(), null, "wrong-side TP suppresses the ratio");
+    assert.equal(
+      doc
+        .querySelector(".chart-control-ratio-placeholder")
+        ?.getAttribute("aria-hidden"),
+      "true",
+      "invalid ratio retains a hidden layout slot once both exits are set",
+    );
     cancel();
     assert.equal(ratio(), "1R", "cancel restores the prior valid ratio");
+    assert.equal(doc.querySelector(".chart-control-ratio-placeholder"), null);
     render(true);
     assert.equal(ratio(), null);
     pointer(tpHandle(), "pointerdown", 100);

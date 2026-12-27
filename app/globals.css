@@ -2655,11 +2655,19 @@ select {
   border-left: 1px solid var(--border);
   font-weight: 600;
 }
-.chart-control-ratio {
-  flex-shrink: 0;
+.chart-control-ratio,
+.chart-control-ratio-placeholder {
+  flex: 0 0 76px;
+  width: 76px;
   padding: 0 5px;
   border-left: 1px solid var(--border);
   color: var(--text-secondary);
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.chart-control-ratio-placeholder {
+  visibility: hidden;
 }
 .chart-add-protection {
   min-width: 44px;
