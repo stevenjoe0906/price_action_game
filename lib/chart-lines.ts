@@ -31,6 +31,7 @@ export type ChartLine = {
   plannedRatio?: number | null;
   hidden?: boolean;
   draftDefaultPrice?: number;
+  draftProtectionHandles?: DraftProtectionKind[];
   unrealizedPnl?: number;
   protection?: { kind: "sl" | "tp"; position: Position };
   draftProtection?: DraftProtection;
@@ -102,6 +103,12 @@ export function draftChartLines(
       draggable: type !== "market",
       cancelLabel: "Cancel order ticket",
       submitSide: side,
+      // Hide a launch handle only once its own line has a drawable price.
+      // Clearing a price in the ticket makes it available again.
+      draftProtectionHandles: (["tp", "sl"] as const).filter((kind) => {
+        const price = kind === "sl" ? stopLoss : (takeProfit ?? 0);
+        return !visible[kind] || !Number.isFinite(price) || price <= 0;
+      }),
       plannedRatio:
         visible.sl && visible.tp
           ? profitLossRatio(side, plannedEntry, stopLoss, takeProfit)

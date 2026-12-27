@@ -38,6 +38,7 @@ test("draft brackets are hidden by default, ratio follows the sizing entry, and 
         ["draft-entry"],
       );
       assert.equal(lines[0].plannedRatio, null);
+      assert.deepEqual(lines[0].draftProtectionHandles, ["tp", "sl"]);
       assert.equal(
         lines[1].price,
         setup.stopLoss,
@@ -53,6 +54,7 @@ test("draft brackets are hidden by default, ratio follows the sizing entry, and 
         ["draft-entry", "draft-tp"],
       );
       assert.equal(revealed[0].plannedRatio, null);
+      assert.deepEqual(revealed[0].draftProtectionHandles, ["sl"]);
       const both = { sl: true, tp: true };
       assert.equal(
         draftChartLines(
@@ -60,6 +62,11 @@ test("draft brackets are hidden by default, ratio follows the sizing entry, and 
           palette,
         )[0].plannedRatio,
         null,
+      );
+      assert.deepEqual(
+        draftChartLines({ ...setup, visible: both }, palette)[0]
+          .draftProtectionHandles,
+        [],
       );
       assert.equal(
         draftChartLines({ ...setup, visible: both }, palette)[0].plannedRatio,
@@ -70,6 +77,12 @@ test("draft brackets are hidden by default, ratio follows the sizing entry, and 
         palette,
       );
       assert.equal(missing[0].plannedRatio, null);
+      assert.deepEqual(missing[0].draftProtectionHandles, ["tp"]);
+      assert.deepEqual(
+        draftChartLines({ ...setup, visible: both, stopLoss: NaN }, palette)[0]
+          .draftProtectionHandles,
+        ["sl"],
+      );
       const fallback = draftProtectionLaunchPrice(missing[2]);
       assert.ok((fallback - setup.plannedEntry) * d > 0);
       assert.equal(
@@ -188,6 +201,7 @@ test("entry handles reveal and drag protection independently, show R multiples o
           }
         },
       },
+      createElement("button", { onClick: () => setTP(null) }, "Clear TP"),
       ...lines
         .filter(
           (line) => isVisibleChartLine(line) && hasChartLineControls(line),
@@ -197,6 +211,7 @@ test("entry handles reveal and drag protection independently, show R multiples o
             key: line.id,
             line,
             preview,
+            keepActiveDraftHandle: rollback.current !== null,
             toCoordinate: (p) => 200 - p,
             paneHeight: 300,
             axisWidth: 80,
@@ -205,7 +220,8 @@ test("entry handles reveal and drag protection independently, show R multiples o
             onConfirm: () => {
               submissions++;
             },
-            onDragStart: () => {},
+            onDragStart: (event) =>
+              drag.begin(line.id, line.price, event.clientY, 200 - line.price),
             onDraftProtectionDrag: (kind, e) => launch(kind, e.clientY),
             onDraftProtectionClick: (kind) => launch(kind),
           }),
@@ -248,8 +264,14 @@ test("entry handles reveal and drag protection independently, show R multiples o
     const slHandle = () => button("Drag order stop loss from entry");
     const tpHandle = () => button("Drag order take profit from entry");
     assert.ok(slHandle() && tpHandle());
-    pointer(tpHandle(), "pointerdown", 100);
+    const originalHandle = tpHandle();
+    pointer(originalHandle, "pointerdown", 100);
     assert.ok(doc.querySelector('[aria-label="ORDER TP"]'));
+    assert.equal(
+      tpHandle(),
+      originalHandle,
+      "active handle must stay mounted for pointer capture",
+    );
     assert.equal(doc.querySelector('[aria-label="ORDER SL"]'), null);
     pointer(trigger(), "pointermove", 85);
     assert.equal(latest.tp, 115);
@@ -259,20 +281,39 @@ test("entry handles reveal and drag protection independently, show R multiples o
     assert.equal(latest.tp, 110);
     assert.equal(ratio(), null);
     assert.equal(doc.querySelector('[aria-label="ORDER TP"]'), null);
+    assert.ok(tpHandle());
     pointer(slHandle(), "pointerdown", 100);
     pointer(trigger(), "pointermove", 110);
     pointer(trigger(), "pointerup", 110);
     assert.equal(latest.sl, 90);
+    assert.equal(slHandle(), null, "finished SL handle disappears");
+    assert.ok(tpHandle(), "unset TP handle remains");
     assert.equal(ratio(), null);
     assert.ok(doc.querySelector('[aria-label="ORDER SL"]'));
     assert.equal(button("Confirm buy order").disabled, false);
     act(() => tpHandle().click());
     assert.ok(doc.querySelector('[aria-label="ORDER TP"]'));
     assert.equal(latest.tp, 110);
+    assert.equal(
+      tpHandle(),
+      null,
+      "keyboard activation hides handle after revealing TP",
+    );
     assert.equal(commits, 1);
     assert.equal(submissions, 0);
     assert.equal(ratio(), "1R");
-    pointer(tpHandle(), "pointerdown", 100);
+    const dragExit = (kind: DraftProtectionKind) =>
+      pointer(
+        button(`Drag ORDER ${kind.toUpperCase()} label`),
+        "pointerdown",
+        200 - (kind === "sl" ? latest.sl : latest.tp!),
+      );
+    dragExit("tp");
+    assert.equal(
+      tpHandle(),
+      null,
+      "moving an existing line does not restore its handle",
+    );
     pointer(trigger(), "pointermove", 80);
     assert.equal(ratio(), "2R");
     pointer(trigger(), "pointermove", 95);
@@ -294,30 +335,32 @@ test("entry handles reveal and drag protection independently, show R multiples o
     assert.equal(ratio(), null);
     act(() => slHandle().click());
     assert.equal(ratio(), "0.2R");
-    pointer(slHandle(), "pointerdown", 100);
+    assert.equal(slHandle(), null);
+    assert.equal(tpHandle(), null);
+    dragExit("sl");
     pointer(trigger(), "pointermove", 95);
     pointer(trigger(), "pointerup", 95);
     assert.equal(latest.sl, 105);
     assert.ok(button("Confirm buy order"));
     assert.equal(ratio(), null);
-    pointer(tpHandle(), "pointerdown", 100);
+    dragExit("tp");
     pointer(trigger(), "pointermove", 110);
     assert.ok(button("Confirm buy order"));
     cancel();
     assert.equal(latest.tp, 101);
     assert.ok(button("Confirm buy order"));
-    pointer(tpHandle(), "pointerdown", 100);
+    dragExit("tp");
     pointer(trigger(), "pointermove", 110);
     pointer(trigger(), "pointerup", 110);
     assert.deepEqual(latest, { sl: 105, tp: 90 });
     assert.equal(ratio(), "2R");
     assert.ok(button("Confirm sell order"));
     assert.equal(trigger().getAttribute("aria-label"), "ENTRY");
-    pointer(tpHandle(), "pointerdown", 100);
+    dragExit("tp");
     pointer(trigger(), "pointermove", 90);
     pointer(trigger(), "pointerup", 90);
     assert.ok(button("Confirm sell order"));
-    pointer(slHandle(), "pointerdown", 100);
+    dragExit("sl");
     pointer(trigger(), "pointermove", 105);
     pointer(trigger(), "pointerup", 105);
     assert.deepEqual(latest, { sl: 95, tp: 110 });
@@ -325,6 +368,20 @@ test("entry handles reveal and drag protection independently, show R multiples o
     assert.ok(button("Confirm buy order"));
     assert.equal(trigger().getAttribute("aria-label"), "TRIGGER");
     assert.equal(submissions, 0);
+    assert.equal(slHandle(), null);
+    assert.equal(tpHandle(), null);
+    act(() =>
+      [...doc.querySelectorAll("button")]
+        .find((b) => b.textContent === "Clear TP")!
+        .click(),
+    );
+    assert.equal(doc.querySelector('[aria-label="ORDER TP"]'), null);
+    assert.ok(tpHandle());
+    assert.equal(slHandle(), null);
+    assert.equal(ratio(), null);
+    act(() => tpHandle().click());
+    assert.equal(tpHandle(), null);
+    assert.ok(doc.querySelector('[aria-label="ORDER TP"]'));
   } finally {
     act(() => root.unmount());
     dom.window.close();

@@ -764,6 +764,7 @@ export default function PriceChart({
                 key={`controls-${line.id}`}
                 line={line}
                 preview={dragging}
+                keepActiveDraftHandle={draftRollback.current !== null}
                 toCoordinate={(price) =>
                   series.current?.priceToCoordinate(price)
                 }

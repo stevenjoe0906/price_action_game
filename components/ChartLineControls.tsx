@@ -13,6 +13,7 @@ import { formatRiskMultiple } from "@/lib/trade-ratio";
 export default function ChartLineControls({
   line,
   preview,
+  keepActiveDraftHandle = false,
   toCoordinate,
   paneHeight,
   axisWidth,
@@ -27,6 +28,7 @@ export default function ChartLineControls({
 }: {
   line: ChartLine;
   preview: LinePreview | null;
+  keepActiveDraftHandle?: boolean;
   toCoordinate: (price: number) => number | null | undefined;
   paneHeight: number;
   axisWidth: number;
@@ -120,27 +122,35 @@ export default function ChartLineControls({
       )}
       {line.submitSide &&
         onDraftProtectionDrag &&
-        (["tp", "sl"] as const).map((kind) => (
-          <button
-            key={kind}
-            type="button"
-            className={`chart-add-protection chart-draft-protection ${kind}`}
-            aria-label={`Drag order ${kind === "tp" ? "take profit" : "stop loss"} from entry`}
-            title={`Drag ${kind.toUpperCase()} from the entry line to set its price. Click to reveal the current price; arrow keys adjust it.`}
-            onPointerDown={(event) => {
-              if (event.button === 0) onDraftProtectionDrag(kind, event);
-            }}
-            onClick={(event) => {
-              event.stopPropagation();
-              // A pointer press already revealed the line; keyboard activation
-              // (Enter/Space) must also work without pointer events.
-              if (event.detail === 0) onDraftProtectionClick?.(kind);
-            }}
-            onKeyDown={(event) => onDraftProtectionKeyDown?.(kind, event)}
-          >
-            {kind.toUpperCase()}
-          </button>
-        ))}
+        (["tp", "sl"] as const)
+          .filter(
+            (kind) =>
+              line.draftProtectionHandles?.includes(kind) ||
+              // Keep the grabbed button mounted until pointerup/cancel so
+              // revealing its line cannot break pointer capture mid-drag.
+              (keepActiveDraftHandle && preview?.id === `draft-${kind}`),
+          )
+          .map((kind) => (
+            <button
+              key={kind}
+              type="button"
+              className={`chart-add-protection chart-draft-protection ${kind}`}
+              aria-label={`Drag order ${kind === "tp" ? "take profit" : "stop loss"} from entry`}
+              title={`Drag ${kind.toUpperCase()} from the entry line to set its price. Click to reveal the current price; arrow keys adjust it.`}
+              onPointerDown={(event) => {
+                if (event.button === 0) onDraftProtectionDrag(kind, event);
+              }}
+              onClick={(event) => {
+                event.stopPropagation();
+                // A pointer press already revealed the line; keyboard activation
+                // (Enter/Space) must also work without pointer events.
+                if (event.detail === 0) onDraftProtectionClick?.(kind);
+              }}
+              onKeyDown={(event) => onDraftProtectionKeyDown?.(kind, event)}
+            >
+              {kind.toUpperCase()}
+            </button>
+          ))}
       {line.submitSide && onConfirm && (
         <button
           type="button"
