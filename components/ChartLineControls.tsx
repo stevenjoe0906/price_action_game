@@ -77,32 +77,34 @@ export default function ChartLineControls({
     : protection
       ? "Estimated net P&L of the whole trade in USDT, including fees, partial closes, and modeled stop slippage (no gap)."
       : line.title;
+  const labelControl =
+    line.draggable && onDragStart ? (
+      <button
+        type="button"
+        className="chart-control-label chart-control-drag"
+        aria-label={`Drag ${line.title} label`}
+        title={`Drag ${line.title} to adjust the price. Escape cancels. Arrow keys fine-tune. ${labelHint}`}
+        onPointerDown={(event) => {
+          if (event.button === 0) onDragStart(event);
+        }}
+        onKeyDown={onPriceKeyDown}
+      >
+        {label}
+      </button>
+    ) : (
+      <span className="chart-control-label" title={labelHint}>
+        {label}
+      </span>
+    );
   return (
     <div
-      className={`chart-line-controls${preview?.id === line.id ? " is-dragging" : ""}`}
+      className={`chart-line-controls${line.submitSide ? " is-draft-entry" : ""}${preview?.id === line.id ? " is-dragging" : ""}`}
       role="group"
       aria-label={line.title}
       style={{ top: y, right: axisWidth + 8, color: line.color }}
       onPointerDown={(event) => event.stopPropagation()}
     >
-      {line.draggable && onDragStart ? (
-        <button
-          type="button"
-          className="chart-control-label chart-control-drag"
-          aria-label={`Drag ${line.title} label`}
-          title={`Drag ${line.title} to adjust the price. Escape cancels. Arrow keys fine-tune. ${labelHint}`}
-          onPointerDown={(event) => {
-            if (event.button === 0) onDragStart(event);
-          }}
-          onKeyDown={onPriceKeyDown}
-        >
-          {label}
-        </button>
-      ) : (
-        <span className="chart-control-label" title={labelHint}>
-          {label}
-        </span>
-      )}
+      {!line.submitSide && labelControl}
       {line.unrealizedPnl !== undefined && (
         <span
           className={`chart-control-pnl ${line.unrealizedPnl >= 0 ? "positive" : "negative"}`}
@@ -169,6 +171,7 @@ export default function ChartLineControls({
           {line.submitSide === "long" ? "Buy" : "Sell"}
         </button>
       )}
+      {line.submitSide && labelControl}
       {line.addProtection?.map((kind) => (
         <button
           key={kind}

@@ -2649,6 +2649,19 @@ select {
 .chart-line-cancel {
   font-size: 1.125rem;
 }
+/* Draft entry actions precede the dragger, keeping it beside the fixed
+   right-side cancel button as TP/SL handles appear or disappear. */
+.chart-line-controls.is-draft-entry > .chart-control-label {
+  border-left: 1px solid currentColor;
+  border-radius: 0;
+}
+.chart-line-controls.is-draft-entry > :first-child {
+  border-left: 0;
+  border-radius: 3px 0 0 3px;
+}
+.chart-line-controls.is-draft-entry > :last-child {
+  border-radius: 0 3px 3px 0;
+}
 .chart-control-pnl {
   flex-shrink: 0;
   padding: 0 7px;

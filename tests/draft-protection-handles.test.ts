@@ -234,6 +234,8 @@ test("entry handles reveal and drag protection independently, show R multiples o
     doc.querySelector(".chart-control-ratio")?.textContent ?? null;
   const trigger = () =>
     doc.querySelector('[aria-label="TRIGGER"], [aria-label="ENTRY"]')!;
+  const controlOrder = () =>
+    [...trigger().children].map((child) => child.textContent);
   const pointer = (target: Element, type: string, y: number) =>
     act(() =>
       target.dispatchEvent(
@@ -265,6 +267,7 @@ test("entry handles reveal and drag protection independently, show R multiples o
     const slHandle = () => button("Drag order stop loss from entry");
     const tpHandle = () => button("Drag order take profit from entry");
     assert.ok(slHandle() && tpHandle());
+    assert.deepEqual(controlOrder(), ["TP", "SL", "Buy", "TRIGGER", "×"]);
     const originalHandle = tpHandle();
     pointer(originalHandle, "pointerdown", 100);
     assert.ok(doc.querySelector('[aria-label="ORDER TP"]'));
@@ -289,6 +292,7 @@ test("entry handles reveal and drag protection independently, show R multiples o
     assert.equal(latest.sl, 90);
     assert.equal(slHandle(), null, "finished SL handle disappears");
     assert.ok(tpHandle(), "unset TP handle remains");
+    assert.deepEqual(controlOrder(), ["TP", "Buy", "TRIGGER", "×"]);
     assert.equal(ratio(), null);
     assert.ok(doc.querySelector('[aria-label="ORDER SL"]'));
     assert.equal(button("Confirm buy order").disabled, false);
@@ -303,6 +307,7 @@ test("entry handles reveal and drag protection independently, show R multiples o
     assert.equal(commits, 1);
     assert.equal(submissions, 0);
     assert.equal(ratio(), "1R");
+    assert.deepEqual(controlOrder(), ["1R", "Buy", "TRIGGER", "×"]);
     const dragExit = (kind: DraftProtectionKind) =>
       pointer(
         button(`Drag ORDER ${kind.toUpperCase()} label`),
@@ -365,6 +370,7 @@ test("entry handles reveal and drag protection independently, show R multiples o
     assert.equal(ratio(), "2R");
     assert.ok(button("Confirm sell order"));
     assert.equal(trigger().getAttribute("aria-label"), "ENTRY");
+    assert.deepEqual(controlOrder(), ["2R", "Sell", "ENTRY", "×"]);
     dragExit("tp");
     pointer(trigger(), "pointermove", 90);
     pointer(trigger(), "pointerup", 90);
