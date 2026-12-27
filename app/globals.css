@@ -2661,12 +2661,16 @@ select {
   border-left: 1px solid var(--border);
   color: var(--text-secondary);
 }
+.chart-add-protection {
+  min-width: 44px;
+}
 .chart-draft-protection {
   cursor: ns-resize;
   touch-action: none;
   user-select: none;
 }
 .chart-order-confirm {
+  min-width: 64px;
   padding: 0 10px;
   font-weight: 600;
 }

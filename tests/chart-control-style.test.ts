@@ -52,7 +52,13 @@ test("chart button hover and keyboard focus use dark fills, white text and uncha
       doc.documentElement.dataset.theme = theme;
       for (const [i, [, fill]] of controls.entries()) {
         const button = buttons[i];
-        const resting = metrics(dom.window.getComputedStyle(button));
+        const styleBefore = dom.window.getComputedStyle(button);
+        if (button.classList.contains("chart-order-confirm"))
+          assert.equal(styleBefore.minWidth, "64px");
+        if (button.classList.contains("chart-add-protection"))
+          assert.equal(styleBefore.minWidth, "44px");
+        assert.equal(styleBefore.height, "24px");
+        const resting = metrics(styleBefore);
         for (const state of ["data-hover", "data-focus"]) {
           button.setAttribute(state, "");
           const style = dom.window.getComputedStyle(button);
