@@ -946,66 +946,10 @@ export default function TradingGame() {
       setPositionTP(position?.tp ? String(+position.tp.toFixed(6)) : "");
     }
   };
-  const lines = useMemo<ChartLine[]>(() => {
-    const palette = CHART_THEMES[settings.theme];
-    const result = workingChartLines(game, palette);
-    if (ticket && game?.status === "active") {
-      result.push(
-        {
-          id: "draft-entry",
-          title:
-            orderType === "stop" || orderType === "stop-limit"
-              ? "TRIGGER"
-              : "ENTRY",
-          price: orderType === "market" ? game.last : +entry,
-          color: palette.accent,
-          draggable: orderType !== "market",
-          cancelLabel: "Cancel order ticket",
-          submitSide: side,
-        },
-        {
-          id: "draft-sl",
-          title: "ORDER SL",
-          price: +sl,
-          color: palette.down,
-          draggable: true,
-        },
-      );
-      if (tp.trim())
-        result.push({
-          id: "draft-tp",
-          title: "ORDER TP",
-          price: +tp,
-          color: palette.up,
-          draggable: true,
-        });
-    }
-    return result;
-  }, [
-    settings.theme,
-    game,
-    game?.last,
-    game?.status,
-    ticket,
-    side,
-    orderType,
-    entry,
-    sl,
-    tp,
-  ]);
   const startingBalance = game
     ? startingBalanceOf(game)
     : settings.startingBalance;
   const balance = game?.balance ?? startingBalance;
-  const upnl = game ? unrealized(game) : 0;
-  const closed = game?.trades ?? [];
-  const wins = closed.filter((t) => t.net > 0).length;
-  const last = candles[candles.length - 1];
-  const active = game?.status === "active";
-  const gameActionsDisabled = !game || loading || !!captureJob || discarding;
-  const refreshEnabled = canRefreshChart(game) && !loading && !captureJob;
-  const revealSymbol = !!game && game.status !== "active";
-  const marketSymbol = session?.symbol ?? "BTCUSDT";
   const plannedEntry =
     orderType === "market"
       ? slip(game?.last ?? 100, side)
@@ -1025,6 +969,73 @@ export default function TradingGame() {
     +sl,
     qty,
   );
+  const lines = useMemo<ChartLine[]>(() => {
+    const palette = CHART_THEMES[settings.theme];
+    const result = workingChartLines(game, palette);
+    if (ticket && game?.status === "active") {
+      const protection = {
+        side,
+        type: orderType,
+        plannedEntry,
+        stopLoss: +sl,
+        riskAmount,
+      };
+      result.push(
+        {
+          id: "draft-entry",
+          title:
+            orderType === "stop" || orderType === "stop-limit"
+              ? "TRIGGER"
+              : "ENTRY",
+          price: orderType === "market" ? game.last : +entry,
+          color: palette.accent,
+          draggable: orderType !== "market",
+          cancelLabel: "Cancel order ticket",
+          submitSide: side,
+        },
+        {
+          id: "draft-sl",
+          title: "ORDER SL",
+          price: +sl,
+          color: palette.down,
+          draggable: true,
+          draftProtection: { ...protection, kind: "sl" },
+        },
+      );
+      if (tp.trim())
+        result.push({
+          id: "draft-tp",
+          title: "ORDER TP",
+          price: +tp,
+          color: palette.up,
+          draggable: true,
+          draftProtection: { ...protection, kind: "tp" },
+        });
+    }
+    return result;
+  }, [
+    settings.theme,
+    game,
+    game?.last,
+    game?.status,
+    ticket,
+    side,
+    orderType,
+    entry,
+    sl,
+    tp,
+    plannedEntry,
+    riskAmount,
+  ]);
+  const upnl = game ? unrealized(game) : 0;
+  const closed = game?.trades ?? [];
+  const wins = closed.filter((t) => t.net > 0).length;
+  const last = candles[candles.length - 1];
+  const active = game?.status === "active";
+  const gameActionsDisabled = !game || loading || !!captureJob || discarding;
+  const refreshEnabled = canRefreshChart(game) && !loading && !captureJob;
+  const revealSymbol = !!game && game.status !== "active";
+  const marketSymbol = session?.symbol ?? "BTCUSDT";
   const openSettings = () => {
     setDraft(settings);
     setDraftStartingBalance(String(settings.startingBalance));

@@ -42,7 +42,11 @@ import type { Side } from "@/lib/engine";
 import { CHART_THEMES, type Theme } from "@/lib/theme";
 import type { Candle, Fill } from "@/lib/engine";
 import { createLineDrag, type LinePreview } from "@/lib/line-drag";
-import { orderLineWidth, type ChartLine } from "@/lib/chart-lines";
+import {
+  hasChartLineControls,
+  orderLineWidth,
+  type ChartLine,
+} from "@/lib/chart-lines";
 export type { ChartLine } from "@/lib/chart-lines";
 type Props = {
   candles: Candle[];
@@ -430,7 +434,7 @@ export default function PriceChart({
         lineWidth: orderLineWidth(line, dragging?.id),
         lineStyle: LineStyle.Dashed,
         axisLabelVisible: true,
-        title: line.cancelLabel || line.addProtection?.length ? "" : line.title,
+        title: hasChartLineControls(line) ? "" : line.title,
       };
       const native = priceLines.current.get(line.id);
       if (native) native.applyOptions(options);
@@ -650,7 +654,7 @@ export default function PriceChart({
                 onPointerDown={(event) => beginLineDrag(event, l)}
                 onKeyDown={(event) => adjustLinePrice(event, l)}
               >
-                {!l.protection && (
+                {!l.protection && !l.draftProtection && (
                   <span className="chart-line-label">
                     {l.title} <span>↕</span>
                     <strong>
@@ -668,7 +672,7 @@ export default function PriceChart({
           lines
             .filter(
               (line) =>
-                (line.cancelLabel || line.addProtection?.length) &&
+                hasChartLineControls(line) &&
                 Number.isFinite(line.price) &&
                 line.price > 0,
             )

@@ -5,9 +5,19 @@ import {
   unrealized,
   type Game,
   type Position,
+  type OrderType,
   type Side,
 } from "./engine";
-import { orderTypeLabel } from "./order-ticket";
+import { estimateOrderExit, orderTypeLabel } from "./order-ticket";
+
+export type DraftProtection = {
+  kind: "sl" | "tp";
+  side: Side;
+  type: OrderType;
+  plannedEntry: number;
+  stopLoss: number;
+  riskAmount: number;
+};
 
 export type ChartLine = {
   id: string;
@@ -19,8 +29,36 @@ export type ChartLine = {
   submitSide?: Side;
   unrealizedPnl?: number;
   protection?: { kind: "sl" | "tp"; position: Position };
+  draftProtection?: DraftProtection;
   addProtection?: ("sl" | "tp")[];
 };
+
+/** The right-side overlay replaces duplicate native titles and left labels. */
+export function hasChartLineControls(line: ChartLine): boolean {
+  return !!(
+    line.cancelLabel ||
+    line.addProtection?.length ||
+    line.draftProtection
+  );
+}
+
+/** Size the draft at its current SL, then estimate the chosen standalone exit.
+ * Changing the SL changes the quantity and therefore both protection estimates.
+ */
+export function estimateDraftProtectionPnl(
+  draft: DraftProtection,
+  price: number,
+  liveStopLoss = draft.kind === "sl" ? price : draft.stopLoss,
+): number | null {
+  const { side, type, plannedEntry, riskAmount, kind } = draft;
+  const distance = (plannedEntry - liveStopLoss) * (side === "long" ? 1 : -1);
+  if (!Number.isFinite(distance) || liveStopLoss <= 0 || distance <= 0)
+    return null;
+  const qty = riskAmount / distance;
+  return (
+    estimateOrderExit(side, type, plannedEntry, kind, price, qty)?.pnl ?? null
+  );
+}
 
 /** Net result of the entire trade cycle if its remaining size exits at this
  * protection price, assuming no gap. TP fills at its price; SL uses market

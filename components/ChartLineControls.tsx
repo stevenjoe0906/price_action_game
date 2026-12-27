@@ -3,6 +3,7 @@ import type { KeyboardEvent, PointerEvent } from "react";
 import type { LinePreview } from "@/lib/line-drag";
 import {
   estimateProtectionPnl,
+  estimateDraftProtectionPnl,
   formatChartPnl,
   type ChartLine,
 } from "@/lib/chart-lines";
@@ -35,14 +36,30 @@ export default function ChartLineControls({
   if (y == null || !Number.isFinite(y) || y < 12 || y > paneHeight - 12)
     return null;
   const protection = line.protection;
-  const label = protection
-    ? `${protection.kind.toUpperCase()} ${formatChartPnl(
-        estimateProtectionPnl(protection.position, protection.kind, livePrice),
-      )}`
-    : line.title;
-  const labelHint = protection
-    ? "Estimated net P&L of the whole trade in USDT, including fees, partial closes, and modeled stop slippage (no gap)."
-    : line.title;
+  const draft = line.draftProtection;
+  const draftPnl = draft
+    ? estimateDraftProtectionPnl(
+        draft,
+        livePrice,
+        preview?.id === "draft-sl" ? preview.price : undefined,
+      )
+    : null;
+  const label = draft
+    ? `${draft.kind.toUpperCase()} ${draftPnl === null ? "—" : formatChartPnl(draftPnl)}`
+    : protection
+      ? `${protection.kind.toUpperCase()} ${formatChartPnl(
+          estimateProtectionPnl(
+            protection.position,
+            protection.kind,
+            livePrice,
+          ),
+        )}`
+      : line.title;
+  const labelHint = draft
+    ? "Estimated net P&L of the standalone order in USDT, including entry and exit fees and modeled slippage (no gap)."
+    : protection
+      ? "Estimated net P&L of the whole trade in USDT, including fees, partial closes, and modeled stop slippage (no gap)."
+      : line.title;
   return (
     <div
       className={`chart-line-controls${preview?.id === line.id ? " is-dragging" : ""}`}
