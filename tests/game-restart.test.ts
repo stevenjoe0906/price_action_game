@@ -4,6 +4,7 @@ import { JSDOM } from "jsdom";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import TradingGame from "../components/TradingGame";
+import { setTestProtection } from "./trading-ui-helper";
 import type { Summary } from "../lib/storage";
 
 test("restart requires confirmation, retains trade history and rejects storage/data failures", async (t) => {
@@ -110,7 +111,9 @@ test("restart requires confirmation, retains trade history and rejects storage/d
       )!;
       assert.ok(row, `Missing ${label}`);
       assert.ok(row.querySelector("strong.negative"), `${label} is not red`);
-      assert.match(row.querySelector("strong")!.textContent!, /\$[\d,.]+/);
+      if (label === "Risk per trade")
+        assert.match(row.querySelector("strong")!.textContent!, /\$[\d,.]+/);
+      else assert.equal(row.querySelector("strong")!.textContent, "—");
     }
     const estimate = (label: string) =>
       [...risk.querySelectorAll("div")]
@@ -127,10 +130,23 @@ test("restart requires confirmation, retains trade history and rejects storage/d
         )!.set!.call(input, value);
         input.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
       });
+    assert.equal(
+      doc.querySelector<HTMLInputElement>('input[aria-label="Stop loss"]')!
+        .value,
+      "",
+    );
+    assert.equal(
+      doc.querySelector<HTMLInputElement>('input[aria-label="Take profit"]')!
+        .value,
+      "",
+    );
+    assert.equal(button("Place long order").disabled, true);
+    assert.equal(estimate("Est. margin"), "—");
     const trigger = +doc.querySelector<HTMLInputElement>(
       'input[aria-label="Trigger price"]',
     )!.value;
     editProtection("Stop loss", String(trigger - 1));
+    assert.equal(button("Place long order").disabled, false);
     assert.ok(!risk.textContent?.includes("Est. TP/SL ratio"));
     editProtection("Take profit", String(trigger + 0.5));
     assert.equal(estimate("Est. TP/SL ratio"), "0.5R");
@@ -160,6 +176,8 @@ test("restart requires confirmation, retains trade history and rejects storage/d
     await click("Market");
     assert.ok(!risk.textContent?.includes("Est. TP/SL ratio"));
     assert.notEqual(estimate("Est. fee"), originalFee);
+    assert.equal(button("Open long position").disabled, true);
+    await setTestProtection(doc);
     await click("Open long position");
     assert.ok(doc.querySelector(".position-pnl"));
     await click("Restart game");
@@ -222,6 +240,12 @@ test("restart requires confirmation, retains trade history and rejects storage/d
     for (let trade = 1; trade <= 30; trade++) {
       await click("Start trading");
       await click("Market");
+      await setTestProtection(doc, "long", false);
+      assert.equal(
+        doc.querySelector<HTMLInputElement>('input[aria-label="Take profit"]')!
+          .value,
+        "",
+      );
       await click("Open long position");
       assert.equal(button("Refresh chart").disabled, true);
       await click("100%");

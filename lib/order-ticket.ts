@@ -35,10 +35,35 @@ export function orderDraft(side: Side, type: ChartOrderType, price: number) {
     type,
     entry: price,
     limit: type === "stop-limit" ? limit : undefined,
-    sl: +(price * (side === "long" ? 0.995 : 1.005)).toFixed(6),
-    tp: +(price * (side === "long" ? 1.01 : 0.99)).toFixed(6),
+    sl: null,
+    tp: null,
   };
 }
+/** Risk-based sizing requires a real, directionally valid stop loss. */
+export function hasValidDraftStopLoss(
+  side: Side,
+  entry: number,
+  sl: number,
+): boolean {
+  return (
+    [entry, sl].every(Number.isFinite) &&
+    entry > 0 &&
+    sl > 0 &&
+    (side === "long" ? sl < entry : sl > entry)
+  );
+}
+export function canSubmitDraftProtection(
+  side: Side,
+  entry: number,
+  sl: number,
+  tp: number | null,
+): boolean {
+  return (
+    hasValidDraftStopLoss(side, entry, sl) &&
+    (tp === null || profitLossRatio(side, entry, sl, tp) !== null)
+  );
+}
+
 /**
  * A completed draft bracket can request the opposite side without resetting any
  * of its prices. At a fixed entry, a buy stop becomes a sell limit (and vice

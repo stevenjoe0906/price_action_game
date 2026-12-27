@@ -96,7 +96,7 @@ test("chart interactions are restored even if a commit fails validation", () => 
   assert.equal(drag.active, null);
 });
 
-test("launching a draft protection from the trigger keeps the default on tap, then follows the trigger-origin drag", () => {
+test("launching a previously set hidden protection preserves its existing price on tap and follows the trigger-origin drag", () => {
   const s = setup();
   // Existing hidden stop is at 95 (y=105), but the handle is at entry
   // 100 (y=100) and the user's finger grabs it 4px below its center.
@@ -106,7 +106,7 @@ test("launching a draft protection from the trigger keeps the default on tap, th
   assert.equal(
     s.prices().inputPrice,
     95,
-    "small tap/hand motion must not replace the default",
+    "small tap/hand motion must not replace an existing price",
   );
   s.drag.end();
   assert.deepEqual(s.commits, [{ id: "draft-sl", price: 95 }]);
@@ -122,4 +122,29 @@ test("launching a draft protection from the trigger keeps the default on tap, th
   s.drag.end(true);
   assert.equal(s.prices().inputPrice, 95, "cancel restores the prior level");
   assert.equal(s.commits.length, 1);
+});
+
+test("unset protection does not get a price on tap, invalid move, or canceled initial drag", () => {
+  const s = setup();
+  s.drag.begin("draft-sl", 100, 100, 100, 3, true);
+  assert.equal(s.previews.length, 0);
+  s.drag.move(101);
+  s.drag.end();
+  assert.equal(s.commits.length, 0);
+  assert.equal(s.previews.length, 0);
+  const invalid = setup(() => null);
+  invalid.drag.begin("draft-sl", 100, 100, 100, 3, true);
+  invalid.drag.move(110);
+  invalid.drag.end();
+  assert.equal(invalid.commits.length, 0);
+  assert.equal(invalid.previews.length, 0);
+  s.drag.begin("draft-sl", 100, 100, 100, 3, true);
+  s.drag.move(110);
+  assert.deepEqual(s.previews, [{ id: "draft-sl", price: 90 }]);
+  s.drag.end(true);
+  assert.equal(s.commits.length, 0);
+  s.drag.begin("draft-sl", 100, 100, 100, 3, true);
+  s.drag.move(105);
+  s.drag.end();
+  assert.deepEqual(s.commits, [{ id: "draft-sl", price: 95 }]);
 });

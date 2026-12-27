@@ -4,6 +4,7 @@ import { JSDOM } from "jsdom";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import TradingGame from "../components/TradingGame";
+import { setTestProtection } from "./trading-ui-helper";
 import { createGame, submitOrder, closePosition } from "../lib/engine";
 import { defaults, summarize } from "../lib/storage";
 import { DEFAULT_CHALLENGE } from "../lib/challenge";
@@ -112,6 +113,7 @@ test("giving up discards current trades, screenshots, position and orders withou
   const openMarket = async () => {
     await click("Start trading");
     await click("Market");
+    await setTestProtection(doc);
     await click("Open long position");
     assert.ok(doc.querySelector(".position-pnl"));
   };
@@ -169,6 +171,7 @@ test("giving up discards current trades, screenshots, position and orders withou
       await openMarket();
       await click("Start trading");
       await click("Limit");
+      await setTestProtection(doc);
       await click("Place long order");
       assert.ok(doc.querySelector(".pending-row"));
 

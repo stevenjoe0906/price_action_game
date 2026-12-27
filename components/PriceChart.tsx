@@ -61,10 +61,7 @@ type Props = {
   onCancelLine: (id: string) => void;
   onPlaceOrder: () => void;
   onAddProtection: (kind: "sl" | "tp") => void;
-  onRevealDraftProtection: (
-    kind: DraftProtectionKind,
-    price: number,
-  ) => (() => void) | null;
+  onRevealDraftProtection: (kind: DraftProtectionKind) => (() => void) | null;
   onLine: (id: string, price: number) => void;
   onLinePreview: (id: string, price: number) => void;
   onDragStart: () => void;
@@ -149,12 +146,13 @@ export default function PriceChart({
   const dragPointer = useRef<number | null>(null);
   const finishLineDrag = useCallback((cancel = false) => {
     const rollback = draftRollback.current;
+    const unplaced = drag.current?.active?.hasPreview === false;
     draftRollback.current = null;
     dragPointer.current = null;
     try {
       drag.current?.end(cancel);
     } finally {
-      if (cancel) rollback?.();
+      if (cancel || unplaced) rollback?.();
     }
   }, []);
   if (!drag.current)
@@ -544,17 +542,18 @@ export default function PriceChart({
     if (!canTrade || drag.current?.active) return null;
     const line = lines.find((candidate) => candidate.id === `draft-${kind}`);
     if (!line) return null;
-    const price = draftProtectionLaunchPrice(line);
-    if (!Number.isFinite(price) || price <= 0) return null;
-    return { ...line, price };
+    const existing = draftProtectionLaunchPrice(line);
+    const trigger = lines.find((candidate) => candidate.id === "draft-entry");
+    const price = existing ?? trigger?.price;
+    if (price == null || !Number.isFinite(price) || price <= 0) return null;
+    return { ...line, price, unplaced: existing === null };
   };
-  const revealDraft = (kind: DraftProtectionKind) => {
-    const line = draftTarget(kind);
-    if (line && onRevealDraftProtection(kind, line.price)) {
-      callbacks.current.onDragStart();
-      return line;
-    }
-    return null;
+  const focusDraftProtection = (kind: DraftProtectionKind) => {
+    document
+      .querySelector<HTMLInputElement>(
+        `.order-panel input[aria-label="${kind === "sl" ? "Stop loss" : "Take profit"}"]`,
+      )
+      ?.focus();
   };
   const beginDraftProtectionDrag = (
     kind: DraftProtectionKind,
@@ -573,20 +572,21 @@ export default function PriceChart({
       return;
     event.preventDefault();
     event.stopPropagation();
-    const rollback = onRevealDraftProtection(kind, line.price);
+    const rollback = onRevealDraftProtection(kind);
     if (!rollback) return;
     draftRollback.current = rollback;
     event.currentTarget.setPointerCapture(event.pointerId);
     dragPointer.current = event.pointerId;
     // Use the entry/trigger coordinate (not the existing hidden exit) as
-    // the grab origin. A deliberate vertical move places the exit under
-    // the pointer, while a simple click reveals its existing price.
+    // the grab origin. An unset exit stays unset until an actual move
+    // supplies a valid price; a tap cannot create a protection order.
     drag.current?.begin(
       line.id,
       line.price,
       event.clientY - container.current.getBoundingClientRect().top,
       y,
       3,
+      line.unplaced,
     );
   };
   const adjustDraftProtection = (
@@ -594,8 +594,8 @@ export default function PriceChart({
     event: ReactKeyboardEvent<HTMLButtonElement>,
   ) => {
     if (!["ArrowUp", "ArrowDown"].includes(event.key)) return;
-    const line = revealDraft(kind);
-    if (line) adjustLinePrice(event, line);
+    const line = draftTarget(kind);
+    if (line && onRevealDraftProtection(kind)) adjustLinePrice(event, line);
   };
   const paneTop = (index: number) => {
     const pane = api.current?.panes()[index]?.getHTMLElement();
@@ -776,7 +776,7 @@ export default function PriceChart({
                 onDraftProtectionDrag={(kind, event) =>
                   beginDraftProtectionDrag(kind, event, line)
                 }
-                onDraftProtectionClick={revealDraft}
+                onDraftProtectionClick={focusDraftProtection}
                 onDraftProtectionKeyDown={adjustDraftProtection}
                 onCancel={() => {
                   finishLineDrag(true);

@@ -8,7 +8,11 @@ import {
   type OrderType,
   type Side,
 } from "./engine";
-import { estimateOrderExit, orderTypeLabel } from "./order-ticket";
+import {
+  canSubmitDraftProtection,
+  estimateOrderExit,
+  orderTypeLabel,
+} from "./order-ticket";
 import { profitLossRatio } from "./trade-ratio";
 
 export type DraftProtection = {
@@ -28,9 +32,9 @@ export type ChartLine = {
   draggable?: boolean;
   cancelLabel?: string;
   submitSide?: Side;
+  submitDisabled?: boolean;
   plannedRatio?: number | null;
   hidden?: boolean;
-  draftDefaultPrice?: number;
   draftProtectionHandles?: DraftProtectionKind[];
   unrealizedPnl?: number;
   protection?: { kind: "sl" | "tp"; position: Position };
@@ -52,10 +56,9 @@ export function isVisibleChartLine(line: ChartLine): boolean {
   return !line.hidden && Number.isFinite(line.price) && line.price > 0;
 }
 
-export function draftProtectionLaunchPrice(line: ChartLine): number {
-  return Number.isFinite(line.price) && line.price > 0
-    ? line.price
-    : (line.draftDefaultPrice ?? 0);
+/** An unset protection has no order price; the trigger is only a drag origin. */
+export function draftProtectionLaunchPrice(line: ChartLine): number | null {
+  return Number.isFinite(line.price) && line.price > 0 ? line.price : null;
 }
 
 export function draftChartLines(
@@ -81,19 +84,6 @@ export function draftChartLines(
     riskAmount,
     visible,
   } = draft;
-  const base =
-    Number.isFinite(plannedEntry) && plannedEntry > 0 ? plannedEntry : entry;
-  const defaultPrice = (kind: DraftProtectionKind) =>
-    +(
-      base *
-      (kind === "sl"
-        ? side === "long"
-          ? 0.995
-          : 1.005
-        : side === "long"
-          ? 1.01
-          : 0.99)
-    ).toFixed(6);
   return [
     {
       id: "draft-entry",
@@ -103,6 +93,12 @@ export function draftChartLines(
       draggable: type !== "market",
       cancelLabel: "Cancel order ticket",
       submitSide: side,
+      submitDisabled: !canSubmitDraftProtection(
+        side,
+        plannedEntry,
+        stopLoss,
+        takeProfit,
+      ),
       // Hide a launch handle only once its own line has a drawable price.
       // Clearing a price in the ticket makes it available again.
       draftProtectionHandles: (["tp", "sl"] as const).filter((kind) => {
@@ -121,7 +117,6 @@ export function draftChartLines(
       color: kind === "sl" ? palette.down : palette.up,
       draggable: true,
       draftProtection: { kind, side, type, plannedEntry, stopLoss, riskAmount },
-      draftDefaultPrice: defaultPrice(kind),
       hidden: !visible[kind],
     })),
   ];

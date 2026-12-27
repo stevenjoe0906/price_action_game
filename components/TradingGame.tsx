@@ -95,6 +95,8 @@ import {
 } from "@/lib/storage";
 import {
   estimateOrderCosts,
+  canSubmitDraftProtection,
+  hasValidDraftStopLoss,
   orderDraft,
   orderTypeLabel,
   reverseDraftOrder,
@@ -337,8 +339,8 @@ export default function TradingGame() {
   const [orderType, setOrderType] = useState<OrderType>(DEFAULT_ORDER_TYPE);
   const [entry, setEntry] = useState("100");
   const [limitPrice, setLimitPrice] = useState("100.0001");
-  const [sl, setSl] = useState("99.5");
-  const [tp, setTp] = useState("101");
+  const [sl, setSl] = useState("");
+  const [tp, setTp] = useState("");
   const [leverage, setLeverage] = useState(10);
   const [positionSL, setPositionSL] = useState("");
   const [positionTP, setPositionTP] = useState("");
@@ -620,8 +622,8 @@ export default function TradingGame() {
       setTicket(false);
       setOrderType(DEFAULT_ORDER_TYPE);
       setEntry("100");
-      setSl("99.5");
-      setTp("101");
+      setSl("");
+      setTp("");
       setSide("long");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not load market data.");
@@ -782,10 +784,8 @@ export default function TradingGame() {
     setSide(s);
     if (orderType === "stop-limit")
       setLimitPrice((+entry + (s === "long" ? 0.0001 : -0.0001)).toFixed(6));
-    const p =
-      orderType === "market" ? (gameRef.current?.last ?? 100) : +entry || 100;
-    setSl((p * (s === "long" ? 0.995 : 1.005)).toFixed(4));
-    setTp((p * (s === "long" ? 1.01 : 0.99)).toFixed(4));
+    setSl("");
+    setTp("");
   };
   const cancelTicket = () => {
     setDraftVisible(hiddenDraftProtection);
@@ -796,8 +796,8 @@ export default function TradingGame() {
     const current = gameRef.current?.last ?? 100;
     setEntry(String(current));
     setLimitPrice((current + 0.0001).toFixed(6));
-    setSl((current * 0.995).toFixed(6));
-    setTp((current * 1.01).toFixed(6));
+    setSl("");
+    setTp("");
     setError("");
   };
   const onCancelLine = (id: string) => {
@@ -859,8 +859,8 @@ export default function TradingGame() {
     setSide(direction);
     setOrderType(type);
     setEntry(String(draft.entry));
-    setSl(String(draft.sl));
-    setTp(String(draft.tp));
+    setSl("");
+    setTp("");
     if (draft.limit !== undefined) setLimitPrice(String(draft.limit));
     requestAnimationFrame(() =>
       document
@@ -892,8 +892,8 @@ export default function TradingGame() {
             : 0.999);
     setEntry(e.toFixed(4));
     setLimitPrice((e + (side === "long" ? 0.0001 : -0.0001)).toFixed(6));
-    setSl((e * (side === "long" ? 0.995 : 1.005)).toFixed(4));
-    setTp((e * (side === "long" ? 1.01 : 0.99)).toFixed(4));
+    setSl("");
+    setTp("");
   };
   const placeOrder = () => {
     if (
@@ -905,6 +905,10 @@ export default function TradingGame() {
       return;
     try {
       if (!gameRef.current) return;
+      if (!sl.trim()) {
+        setError("Set a stop loss before placing the order.");
+        return;
+      }
       const next = submitOrder(gameRef.current, {
         side,
         type: orderType,
@@ -951,7 +955,7 @@ export default function TradingGame() {
       setError("");
     }
   };
-  const revealDraftProtection = (kind: DraftProtectionKind, price: number) => {
+  const revealDraftProtection = (kind: DraftProtectionKind) => {
     if (
       !ticket ||
       gameRef.current?.status !== "active" ||
@@ -963,7 +967,6 @@ export default function TradingGame() {
     const wasVisible = draftVisible[kind];
     const setPrice = kind === "sl" ? setSl : setTp;
     setDraftVisible((current) => ({ ...current, [kind]: true }));
-    if (!Number.isFinite(+original) || +original <= 0) setPrice(String(price));
     // Escape/pointer cancellation restores both the exact original input and
     // whether the line was visible before launching it from the trigger.
     return () => {
@@ -1018,11 +1021,15 @@ export default function TradingGame() {
       : orderType === "stop-limit"
         ? +limitPrice
         : +entry;
+  const validSL = hasValidDraftStopLoss(side, plannedEntry, +sl);
+  const validDraftProtection = canSubmitDraftProtection(
+    side,
+    plannedEntry,
+    +sl,
+    tp.trim() ? +tp : null,
+  );
   const stopDistance = Math.abs(plannedEntry - +sl);
-  const qty =
-    stopDistance > 0 && Number.isFinite(stopDistance)
-      ? (balance * settings.risk) / 100 / stopDistance
-      : 0;
+  const qty = validSL ? (balance * settings.risk) / 100 / stopDistance : 0;
   const riskAmount = (balance * settings.risk) / 100;
   const orderCosts = estimateOrderCosts(
     side,
@@ -1782,7 +1789,11 @@ export default function TradingGame() {
                   </div>
                   <div>
                     <span>Est. margin</span>
-                    <strong>${money((qty * plannedEntry) / leverage)}</strong>
+                    <strong>
+                      {qty > 0
+                        ? `$${money((qty * plannedEntry) / leverage)}`
+                        : "—"}
+                    </strong>
                   </div>
                   <div title="Estimated entry and stop-loss exit fees for this order, assuming no price gap">
                     <span>Est. fee</span>
@@ -1805,7 +1816,9 @@ export default function TradingGame() {
                 </div>
                 <button
                   className={`finish-button submit-order ${side}`}
-                  disabled={!active || gameActionsDisabled}
+                  disabled={
+                    !active || gameActionsDisabled || !validDraftProtection
+                  }
                   onClick={placeOrder}
                 >
                   <Icon name="arrow" size={15} />
@@ -1813,7 +1826,7 @@ export default function TradingGame() {
                   {orderType !== "market" ? "order" : "position"}
                 </button>
                 <p className="ticket-footnote">
-                  Drag TP or SL from the entry label to set protection.
+                  Set a stop loss to place an order. Take profit is optional.
                 </p>
               </>
             )}

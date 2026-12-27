@@ -30,10 +30,18 @@ test("below-market context actions invert direction and prepare valid tickets wi
   for (const choice of choices) {
     const draft = orderDraft(choice.side, choice.type, 99);
     assert.equal(draft.entry, 99);
-    assert.equal(draft.sl, choice.side === "long" ? 98.505 : 99.495);
-    assert.equal(draft.tp, choice.side === "long" ? 99.99 : 98.01);
+    assert.equal(draft.sl, null);
+    assert.equal(draft.tp, null);
+    assert.throws(() =>
+      submitOrder(game, { ...draft, sl: 0, risk: 1, leverage: 10 }),
+    );
     assert.doesNotThrow(() =>
-      submitOrder(game, { ...draft, risk: 1, leverage: 10 }),
+      submitOrder(game, {
+        ...draft,
+        sl: choice.side === "long" ? 98.505 : 99.495,
+        risk: 1,
+        leverage: 10,
+      }),
     );
   }
   assert.equal(game.orders.length, 0);
@@ -44,14 +52,14 @@ test("context drafts retain the precise clicked level and risk sizing uses their
   const draft = orderDraft("long", "stop-limit", 101.123456);
   assert.equal(draft.entry, 101.123456);
   assert.equal(draft.limit, 101.123556);
+  const sl = 100.5;
   const placed = submitOrder(createGame(100, 1), {
     ...draft,
+    sl,
     risk: 1,
     leverage: 10,
   });
-  assert.ok(
-    Math.abs(placed.orders[0].qty * (draft.limit! - draft.sl) - 100) < 1e-7,
-  );
+  assert.ok(Math.abs(placed.orders[0].qty * (draft.limit! - sl) - 100) < 1e-7);
 });
 test("stops are disabled at the current price while the limit ticket remains valid", () => {
   const choices = chartOrderChoices(100, 100);
@@ -60,6 +68,7 @@ test("stops are disabled at the current price while the limit ticket remains val
   assert.doesNotThrow(() =>
     submitOrder(createGame(100, 1), {
       ...orderDraft(choices[0].side, "limit", 100),
+      sl: choices[0].side === "long" ? 99 : 101,
       risk: 1,
       leverage: 10,
     }),

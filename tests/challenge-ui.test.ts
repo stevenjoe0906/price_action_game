@@ -4,6 +4,7 @@ import { JSDOM } from "jsdom";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import TradingGame from "../components/TradingGame";
+import { setTestProtection } from "./trading-ui-helper";
 import { defaults, summarize, type Summary } from "../lib/storage";
 import { createGame } from "../lib/engine";
 
@@ -180,6 +181,7 @@ test("Challenge settings synchronize both units, lock active rules, stop replay 
     assert.equal(row("Drawdown floor"), "$4,975.00");
     await click("Start trading");
     await click("Market");
+    await setTestProtection(doc);
     await click("Open long position");
     assert.ok(doc.querySelector(".position-pnl"));
     await click("Play");

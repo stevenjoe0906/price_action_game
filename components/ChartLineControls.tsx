@@ -142,14 +142,14 @@ export default function ChartLineControls({
               type="button"
               className={`chart-add-protection chart-draft-protection ${kind}`}
               aria-label={`Drag order ${kind === "tp" ? "take profit" : "stop loss"} from entry`}
-              title={`Drag ${kind.toUpperCase()} from the entry line to set its price. Click to reveal the current price; arrow keys adjust it.`}
+              title={`Drag ${kind.toUpperCase()} from the entry line to set its price. Use arrow keys to set a price, or Enter to focus the price input.`}
               onPointerDown={(event) => {
                 if (event.button === 0) onDraftProtectionDrag(kind, event);
               }}
               onClick={(event) => {
                 event.stopPropagation();
-                // A pointer press already revealed the line; keyboard activation
-                // (Enter/Space) must also work without pointer events.
+                // Keyboard activation focuses the price input without creating
+                // an implicit exit. Pointer placement requires a drag.
                 if (event.detail === 0) onDraftProtectionClick?.(kind);
               }}
               onKeyDown={(event) => onDraftProtectionKeyDown?.(kind, event)}
@@ -162,7 +162,7 @@ export default function ChartLineControls({
           type="button"
           className={`chart-order-confirm ${line.submitSide}`}
           aria-label={`Confirm ${line.submitSide === "long" ? "buy" : "sell"} order`}
-          disabled={preview !== null}
+          disabled={preview !== null || line.submitDisabled}
           onClick={(event) => {
             event.stopPropagation();
             onConfirm();

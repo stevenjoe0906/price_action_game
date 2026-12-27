@@ -83,8 +83,15 @@ test("draft brackets are hidden by default, ratio follows the sizing entry, and 
           .draftProtectionHandles,
         ["sl"],
       );
-      const fallback = draftProtectionLaunchPrice(missing[2]);
-      assert.ok((fallback - setup.plannedEntry) * d > 0);
+      assert.equal(draftProtectionLaunchPrice(missing[2]), null);
+      const unset = draftChartLines(
+        { ...setup, stopLoss: 0, takeProfit: null },
+        palette,
+      );
+      assert.equal(unset[0].submitDisabled, true);
+      assert.deepEqual(unset[0].draftProtectionHandles, ["tp", "sl"]);
+      assert.equal(draftProtectionLaunchPrice(unset[1]), null);
+      assert.equal(draftProtectionLaunchPrice(unset[2]), null);
       assert.equal(
         draftChartLines(
           { ...setup, stopLoss: setup.plannedEntry, visible: both },
@@ -175,22 +182,25 @@ test("entry handles reveal and drag protection independently, show R multiples o
       const originalTP = tp,
         originalSL = sl,
         shown = visible[kind];
+      if (y === undefined && price === null) return;
       setVisible((v) => ({ ...v, [kind]: true }));
-      setPrice(kind, price);
+      if (price !== null) setPrice(kind, price);
       if (y === undefined) return;
       rollback.current = () => {
         if (kind === "sl") setSL(originalSL);
         else setTP(originalTP);
         setVisible((v) => ({ ...v, [kind]: shown }));
       };
-      drag.begin(line.id, price, y, 100, 3);
+      drag.begin(line.id, price ?? 100, y, 100, 3, price === null);
     };
     return createElement(
       "div",
       {
         onPointerMove: (e: { clientY: number }) => drag.move(e.clientY),
         onPointerUp: () => {
+          const unplaced = drag.active?.hasPreview === false;
           drag.end();
+          if (unplaced) rollback.current?.();
           rollback.current = null;
         },
         onKeyDown: (e: { key: string }) => {
@@ -345,10 +355,17 @@ test("entry handles reveal and drag protection independently, show R multiples o
     assert.equal(doc.querySelector('[aria-label="ORDER TP"]'), null);
     assert.equal(ratio(), null);
     act(() => tpHandle().click());
-    assert.equal(latest.tp, 101);
+    assert.equal(latest.tp, null);
+    pointer(tpHandle(), "pointerdown", 100);
+    pointer(trigger(), "pointerup", 100);
+    assert.equal(latest.tp, null, "a tap must not assign a protection price");
+    pointer(tpHandle(), "pointerdown", 100);
+    pointer(trigger(), "pointermove", 95);
+    pointer(trigger(), "pointerup", 95);
+    assert.equal(latest.tp, 105);
     assert.equal(ratio(), null);
     act(() => slHandle().click());
-    assert.equal(ratio(), "0.2R");
+    assert.equal(ratio(), "1R");
     assert.equal(slHandle(), null);
     assert.equal(tpHandle(), null);
     dragExit("sl");
@@ -361,7 +378,7 @@ test("entry handles reveal and drag protection independently, show R multiples o
     pointer(trigger(), "pointermove", 110);
     assert.ok(button("Confirm buy order"));
     cancel();
-    assert.equal(latest.tp, 101);
+    assert.equal(latest.tp, 105);
     assert.ok(button("Confirm buy order"));
     dragExit("tp");
     pointer(trigger(), "pointermove", 110);
@@ -395,6 +412,11 @@ test("entry handles reveal and drag protection independently, show R multiples o
     assert.equal(slHandle(), null);
     assert.equal(ratio(), null);
     act(() => tpHandle().click());
+    assert.ok(tpHandle());
+    assert.equal(latest.tp, null);
+    pointer(tpHandle(), "pointerdown", 100);
+    pointer(trigger(), "pointermove", 90);
+    pointer(trigger(), "pointerup", 90);
     assert.equal(tpHandle(), null);
     assert.ok(doc.querySelector('[aria-label="ORDER TP"]'));
   } finally {

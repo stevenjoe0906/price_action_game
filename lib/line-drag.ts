@@ -16,6 +16,8 @@ export function createLineDrag(callbacks: DragCallbacks) {
         startY: number;
         activationDistance: number;
         activated: boolean;
+        deferInitialPreview: boolean;
+        hasPreview: boolean;
       })
     | null = null;
   return {
@@ -28,6 +30,7 @@ export function createLineDrag(callbacks: DragCallbacks) {
       pointerY: number,
       lineY: number,
       activationDistance = 0,
+      deferInitialPreview = false,
     ) {
       if (drag) return;
       drag = {
@@ -38,9 +41,11 @@ export function createLineDrag(callbacks: DragCallbacks) {
         startY: pointerY,
         activationDistance,
         activated: activationDistance === 0,
+        deferInitialPreview,
+        hasPreview: !deferInitialPreview,
       };
       callbacks.start();
-      callbacks.preview({ id, price });
+      if (!deferInitialPreview) callbacks.preview({ id, price });
     },
     move(pointerY: number) {
       if (!drag) return;
@@ -50,7 +55,10 @@ export function createLineDrag(callbacks: DragCallbacks) {
       }
       const price = callbacks.toPrice(pointerY - drag.offset);
       if (price === null || !Number.isFinite(price) || price <= 0) return;
-      drag.price = +price.toFixed(6);
+      const roundedPrice = +price.toFixed(6);
+      if (roundedPrice <= 0) return;
+      drag.price = roundedPrice;
+      drag.hasPreview = true;
       callbacks.preview({ id: drag.id, price: drag.price });
     },
     end(cancel = false) {
@@ -58,9 +66,11 @@ export function createLineDrag(callbacks: DragCallbacks) {
       const completed = drag;
       drag = null;
       try {
-        if (cancel)
-          callbacks.preview({ id: completed.id, price: completed.original });
-        else callbacks.commit({ id: completed.id, price: completed.price });
+        if (cancel) {
+          if (!completed.deferInitialPreview)
+            callbacks.preview({ id: completed.id, price: completed.original });
+        } else if (completed.hasPreview)
+          callbacks.commit({ id: completed.id, price: completed.price });
       } finally {
         callbacks.finish();
       }
