@@ -1,4 +1,12 @@
-import { breakevenPrice, type Game } from "./engine";
+import {
+  breakevenPrice,
+  FEE,
+  slip,
+  unrealized,
+  type Game,
+  type Position,
+  type Side,
+} from "./engine";
 import { orderTypeLabel } from "./order-ticket";
 
 export type ChartLine = {
@@ -8,8 +16,40 @@ export type ChartLine = {
   title: string;
   draggable?: boolean;
   cancelLabel?: string;
+  submitSide?: Side;
+  unrealizedPnl?: number;
+  protection?: { kind: "sl" | "tp"; position: Position };
   addProtection?: ("sl" | "tp")[];
 };
+
+/** Net result of the entire trade cycle if its remaining size exits at this
+ * protection price, assuming no gap. TP fills at its price; SL uses market
+ * exit slippage, just like the engine. Includes fees and prior partial exits.
+ */
+export function estimateProtectionPnl(
+  position: Position,
+  kind: "sl" | "tp",
+  price: number,
+): number {
+  const direction = position.side === "long" ? 1 : -1;
+  const fill =
+    kind === "sl"
+      ? slip(price, position.side === "long" ? "short" : "long")
+      : price;
+  return (
+    position.gross -
+    position.fees +
+    (fill - position.entry) * position.qty * direction -
+    fill * position.qty * FEE
+  );
+}
+
+export function formatChartPnl(value: number): string {
+  return `${value < 0 ? "−" : "+"}$${Math.abs(value).toLocaleString("en-US", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+}
 
 /** Keep the existing thin dashed lines, emphasizing only the active drag. */
 export function orderLineWidth(
@@ -40,6 +80,8 @@ export function workingChartLines(
       title: `AVG ${p.side.toUpperCase()} ${qty}`,
       price: p.entry,
       color: palette.neutral,
+      unrealizedPnl: unrealized(game),
+      cancelLabel: active ? "Close entire position" : undefined,
       addProtection: active
         ? (["tp", "sl"] as const).filter((kind) => p[kind] === null)
         : [],
@@ -55,20 +97,22 @@ export function workingChartLines(
     if (p.sl !== null)
       lines.push({
         id: "position-sl",
-        title: `POSITION SL ${qty}`,
+        title: "POSITION SL",
         price: p.sl,
         color: palette.down,
         draggable: active,
         cancelLabel: "Cancel position stop loss",
+        protection: { kind: "sl", position: p },
       });
     if (p.tp !== null)
       lines.push({
         id: "position-tp",
-        title: `POSITION TP ${qty}`,
+        title: "POSITION TP",
         price: p.tp,
         color: palette.up,
         draggable: active,
         cancelLabel: "Cancel position take profit",
+        protection: { kind: "tp", position: p },
       });
   }
   for (const order of game.orders) {

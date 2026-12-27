@@ -1,18 +1,21 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  estimateProtectionPnl,
   orderLineWidth,
   workingChartLines,
   type ChartLine,
 } from "../lib/chart-lines";
 import { createLineDrag } from "../lib/line-drag";
 import {
+  advance,
   createGame,
   submitOrder,
   cancelOrder,
   modifyProtection,
   closePosition,
   finishChart,
+  unrealized,
 } from "../lib/engine";
 import { CHART_THEMES } from "../lib/theme";
 const palette = CHART_THEMES.dark;
@@ -69,8 +72,18 @@ test("a position has one average-entry line; its removable protection follows th
   assert.equal(lines.filter((line) => line.id === "position-entry").length, 1);
   assert.equal(lines[0].price, g.position!.entry);
   assert.match(lines[0].title, /AVG LONG/);
-  for (const line of lines)
+  for (const line of lines.filter((line) => !line.protection))
     assert.ok(line.title.includes(g.position!.qty.toFixed(3)));
+  assert.equal(lines[0].cancelLabel, "Close entire position");
+  assert.equal(lines[0].unrealizedPnl, unrealized(g));
+  assert.equal(
+    lines.find((line) => line.id === "position-sl")!.title,
+    "POSITION SL",
+  );
+  assert.equal(
+    lines.find((line) => line.id === "position-tp")!.title,
+    "POSITION TP",
+  );
   assert.ok(lines.find((line) => line.id === "position-sl")!.cancelLabel);
   g = modifyProtection(g, null, 112);
   lines = workingChartLines(g, palette);
@@ -146,3 +159,50 @@ test("only the order line being dragged is thicker; release and cancel restore i
   for (const line of lines.filter((line) => !line.draggable))
     assert.equal(orderLineWidth(line, line.id), 1);
 });
+
+for (const side of ["long", "short"] as const) {
+  for (const kind of ["sl", "tp"] as const) {
+    test(`position ${side} ${kind} estimate matches net trade P&L after a partial close`, () => {
+      const d = side === "long" ? 1 : -1;
+      let game = submitOrder(createGame(100, 1), {
+        ...input,
+        side,
+        sl: 100 - d * 5,
+        tp: 100 + d * 10,
+      });
+      game = closePosition({ ...game, last: 100 + d * 2 }, 0.25);
+      const chartLines = workingChartLines(game, palette);
+      const entry = chartLines.find((line) => line.id === "position-entry")!;
+      const protection = chartLines.find(
+        (line) => line.id === `position-${kind}`,
+      )!;
+      assert.equal(entry.unrealizedPnl, unrealized(game));
+      assert.equal(protection.title, `POSITION ${kind.toUpperCase()}`);
+      assert.equal(protection.protection!.position.qty, game.position!.qty);
+      const estimate = estimateProtectionPnl(
+        protection.protection!.position,
+        kind,
+        protection.price,
+      );
+      const closed = advance(game, {
+        time: 2,
+        open: game.last,
+        high: Math.max(game.last, protection.price),
+        low: Math.min(game.last, protection.price),
+        close: protection.price,
+      });
+      assert.equal(closed.position, null);
+      assert.equal(
+        closed.trades[0].reason,
+        kind === "sl" ? "Stop loss" : "Take profit",
+      );
+      assert.ok(Math.abs(estimate - closed.trades[0].net) < 1e-8);
+      assert.equal(
+        workingChartLines(closed, palette).some((line) =>
+          line.id.startsWith("position-"),
+        ),
+        false,
+      );
+    });
+  }
+}

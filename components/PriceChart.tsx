@@ -52,6 +52,7 @@ type Props = {
   fills: Fill[];
   anchor: number;
   onCancelLine: (id: string) => void;
+  onPlaceOrder: () => void;
   onAddProtection: (kind: "sl" | "tp") => void;
   onLine: (id: string, price: number) => void;
   onLinePreview: (id: string, price: number) => void;
@@ -70,6 +71,7 @@ export default function PriceChart({
   anchor,
   onLine,
   onCancelLine,
+  onPlaceOrder,
   onAddProtection,
   onLinePreview,
   onDragStart,
@@ -648,14 +650,17 @@ export default function PriceChart({
                 onPointerDown={(event) => beginLineDrag(event, l)}
                 onKeyDown={(event) => adjustLinePrice(event, l)}
               >
-                <span className="chart-line-label">
-                  {l.title} <span>↕</span>
-                  <strong>
-                    {(dragging?.id === l.id ? dragging.price : l.price).toFixed(
-                      4,
-                    )}
-                  </strong>
-                </span>
+                {!l.protection && (
+                  <span className="chart-line-label">
+                    {l.title} <span>↕</span>
+                    <strong>
+                      {(dragging?.id === l.id
+                        ? dragging.price
+                        : l.price
+                      ).toFixed(4)}
+                    </strong>
+                  </span>
+                )}
               </button>
             );
           })}
@@ -679,6 +684,7 @@ export default function PriceChart({
                 axisWidth={api.current?.priceScale("right").width() ?? 80}
                 onDragStart={(event) => beginLineDrag(event, line)}
                 onPriceKeyDown={(event) => adjustLinePrice(event, line)}
+                onConfirm={onPlaceOrder}
                 onCancel={() => {
                   drag.current?.end(true);
                   onCancelLine(line.id);

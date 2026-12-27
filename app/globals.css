@@ -2636,7 +2636,8 @@ select {
   outline-offset: -2px;
 }
 .chart-line-cancel,
-.chart-add-protection {
+.chart-add-protection,
+.chart-order-confirm {
   flex-shrink: 0;
   position: static;
   transform: none;
@@ -2655,6 +2656,33 @@ select {
 }
 .chart-line-cancel {
   font-size: 1.125rem;
+}
+.chart-control-pnl {
+  flex-shrink: 0;
+  padding: 0 7px;
+  border-left: 1px solid var(--border);
+  font-weight: 600;
+}
+.chart-order-confirm {
+  padding: 0 10px;
+  font-weight: 600;
+}
+.chart-order-confirm.long {
+  color: var(--green);
+  background: color-mix(in srgb, var(--green) 16%, var(--panel));
+}
+.chart-order-confirm.short {
+  color: var(--red);
+  background: color-mix(in srgb, var(--red) 16%, var(--panel));
+}
+.chart-order-confirm:hover:not(:disabled),
+.chart-order-confirm:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+.chart-order-confirm:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 .chart-add-protection.sl {
   color: var(--red);

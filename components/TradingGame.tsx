@@ -797,7 +797,9 @@ export default function TradingGame() {
       cancelTicket();
       return;
     }
-    if (id.startsWith("order-")) {
+    if (id === "position-entry") {
+      safe((g) => closePosition(g));
+    } else if (id.startsWith("order-")) {
       const orderId = Number(id.split("-")[1]);
       safe((g) => cancelOrder(g, orderId));
     } else if (id === "position-sl" || id === "position-tp") {
@@ -878,7 +880,13 @@ export default function TradingGame() {
     setTp((e * (side === "long" ? 1.01 : 0.99)).toFixed(4));
   };
   const placeOrder = () => {
-    if (locked.current || capturing.current) return;
+    if (
+      locked.current ||
+      capturing.current ||
+      !ticket ||
+      gameRef.current?.status !== "active"
+    )
+      return;
     try {
       if (!gameRef.current) return;
       const next = submitOrder(gameRef.current, {
@@ -953,6 +961,7 @@ export default function TradingGame() {
           color: palette.accent,
           draggable: orderType !== "market",
           cancelLabel: "Cancel order ticket",
+          submitSide: side,
         },
         {
           id: "draft-sl",
@@ -978,6 +987,7 @@ export default function TradingGame() {
     game?.last,
     game?.status,
     ticket,
+    side,
     orderType,
     entry,
     sl,
@@ -1335,6 +1345,7 @@ export default function TradingGame() {
                 anchor={session?.candles.length ?? 0}
                 onAddProtection={addPositionProtection}
                 onCancelLine={onCancelLine}
+                onPlaceOrder={placeOrder}
                 onLine={onLine}
                 onLinePreview={onLinePreview}
                 onDragStart={() => {
@@ -1343,7 +1354,7 @@ export default function TradingGame() {
                 }}
                 textScale={DISPLAY_SIZES[settings.displaySize]}
                 theme={settings.theme}
-                canTrade={active && !loading && !captureJob}
+                canTrade={active && !gameActionsDisabled}
                 onPrepareOrder={prepareChartOrder}
               />
             ) : (
@@ -1746,7 +1757,7 @@ export default function TradingGame() {
                 </div>
                 <button
                   className={`finish-button submit-order ${side}`}
-                  disabled={loading}
+                  disabled={!active || gameActionsDisabled}
                   onClick={placeOrder}
                 >
                   <Icon name="arrow" size={15} />
