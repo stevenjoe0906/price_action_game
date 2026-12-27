@@ -6,7 +6,9 @@ import {
   estimateDraftProtectionPnl,
   formatChartPnl,
   type ChartLine,
+  type DraftProtectionKind,
 } from "@/lib/chart-lines";
+import { formatRatio } from "@/lib/trade-ratio";
 
 export default function ChartLineControls({
   line,
@@ -19,6 +21,9 @@ export default function ChartLineControls({
   onAdd,
   onDragStart,
   onPriceKeyDown,
+  onDraftProtectionDrag,
+  onDraftProtectionClick,
+  onDraftProtectionKeyDown,
 }: {
   line: ChartLine;
   preview: LinePreview | null;
@@ -30,7 +35,17 @@ export default function ChartLineControls({
   onAdd: (kind: "sl" | "tp") => void;
   onDragStart?: (event: PointerEvent<HTMLButtonElement>) => void;
   onPriceKeyDown?: (event: KeyboardEvent<HTMLButtonElement>) => void;
+  onDraftProtectionDrag?: (
+    kind: DraftProtectionKind,
+    event: PointerEvent<HTMLButtonElement>,
+  ) => void;
+  onDraftProtectionClick?: (kind: DraftProtectionKind) => void;
+  onDraftProtectionKeyDown?: (
+    kind: DraftProtectionKind,
+    event: KeyboardEvent<HTMLButtonElement>,
+  ) => void;
 }) {
+  if (line.hidden) return null;
   const livePrice = preview?.id === line.id ? preview.price : line.price;
   const y = toCoordinate(livePrice);
   if (y == null || !Number.isFinite(y) || y < 12 || y > paneHeight - 12)
@@ -94,6 +109,38 @@ export default function ChartLineControls({
           {formatChartPnl(line.unrealizedPnl)}
         </span>
       )}
+      {line.plannedRatio !== undefined && (
+        <span
+          className="chart-control-ratio"
+          title="Planned gross reward-to-risk ratio (reward : 1, before fees and slippage)"
+          aria-label={`Planned reward-to-risk ratio: ${formatRatio(line.plannedRatio)}`}
+        >
+          R:R {formatRatio(line.plannedRatio)}
+        </span>
+      )}
+      {line.submitSide &&
+        onDraftProtectionDrag &&
+        (["tp", "sl"] as const).map((kind) => (
+          <button
+            key={kind}
+            type="button"
+            className={`chart-add-protection chart-draft-protection ${kind}`}
+            aria-label={`Drag order ${kind === "tp" ? "take profit" : "stop loss"} from entry`}
+            title={`Drag ${kind.toUpperCase()} from the entry line to set its price. Click to reveal the current price; arrow keys adjust it.`}
+            onPointerDown={(event) => {
+              if (event.button === 0) onDraftProtectionDrag(kind, event);
+            }}
+            onClick={(event) => {
+              event.stopPropagation();
+              // A pointer press already revealed the line; keyboard activation
+              // (Enter/Space) must also work without pointer events.
+              if (event.detail === 0) onDraftProtectionClick?.(kind);
+            }}
+            onKeyDown={(event) => onDraftProtectionKeyDown?.(kind, event)}
+          >
+            {kind.toUpperCase()}
+          </button>
+        ))}
       {line.submitSide && onConfirm && (
         <button
           type="button"

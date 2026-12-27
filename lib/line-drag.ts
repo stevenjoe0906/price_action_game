@@ -9,19 +9,45 @@ type DragCallbacks = {
 
 /** Pointer coordinates stay in chart pixels; grabbing near a line must not jump it. */
 export function createLineDrag(callbacks: DragCallbacks) {
-  let drag: (LinePreview & { original: number; offset: number }) | null = null;
+  let drag:
+    | (LinePreview & {
+        original: number;
+        offset: number;
+        startY: number;
+        activationDistance: number;
+        activated: boolean;
+      })
+    | null = null;
   return {
     get active() {
       return drag;
     },
-    begin(id: string, price: number, pointerY: number, lineY: number) {
+    begin(
+      id: string,
+      price: number,
+      pointerY: number,
+      lineY: number,
+      activationDistance = 0,
+    ) {
       if (drag) return;
-      drag = { id, price, original: price, offset: pointerY - lineY };
+      drag = {
+        id,
+        price,
+        original: price,
+        offset: pointerY - lineY,
+        startY: pointerY,
+        activationDistance,
+        activated: activationDistance === 0,
+      };
       callbacks.start();
       callbacks.preview({ id, price });
     },
     move(pointerY: number) {
       if (!drag) return;
+      if (!drag.activated) {
+        if (Math.abs(pointerY - drag.startY) < drag.activationDistance) return;
+        drag.activated = true;
+      }
       const price = callbacks.toPrice(pointerY - drag.offset);
       if (price === null || !Number.isFinite(price) || price <= 0) return;
       drag.price = +price.toFixed(6);

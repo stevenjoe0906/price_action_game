@@ -2663,6 +2663,22 @@ select {
   border-left: 1px solid var(--border);
   font-weight: 600;
 }
+.chart-control-ratio {
+  flex-shrink: 0;
+  padding: 0 5px;
+  border-left: 1px solid var(--border);
+  color: var(--text-secondary);
+}
+.chart-draft-protection {
+  cursor: ns-resize;
+  touch-action: none;
+  user-select: none;
+}
+.chart-draft-protection:hover,
+.chart-draft-protection:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
 .chart-order-confirm {
   padding: 0 10px;
   font-weight: 600;

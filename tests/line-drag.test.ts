@@ -95,3 +95,31 @@ test("chart interactions are restored even if a commit fails validation", () => 
   assert.equal(restored, true);
   assert.equal(drag.active, null);
 });
+
+test("launching a draft protection from the trigger keeps the default on tap, then follows the trigger-origin drag", () => {
+  const s = setup();
+  // Existing hidden stop is at 95 (y=105), but the handle is at entry
+  // 100 (y=100) and the user's finger grabs it 4px below its center.
+  s.drag.begin("draft-sl", 95, 104, 100, 3);
+  assert.equal(s.prices().inputPrice, 95);
+  s.drag.move(105);
+  assert.equal(
+    s.prices().inputPrice,
+    95,
+    "small tap/hand motion must not replace the default",
+  );
+  s.drag.end();
+  assert.deepEqual(s.commits, [{ id: "draft-sl", price: 95 }]);
+  s.drag.begin("draft-sl", 95, 104, 100, 3);
+  s.drag.move(124);
+  assert.equal(
+    s.prices().nativePrice,
+    80,
+    "price follows the trigger-origin pointer rather than the old SL",
+  );
+  s.drag.move(114);
+  assert.equal(s.prices().inputPrice, 90);
+  s.drag.end(true);
+  assert.equal(s.prices().inputPrice, 95, "cancel restores the prior level");
+  assert.equal(s.commits.length, 1);
+});

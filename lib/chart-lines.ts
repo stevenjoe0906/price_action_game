@@ -9,6 +9,7 @@ import {
   type Side,
 } from "./engine";
 import { estimateOrderExit, orderTypeLabel } from "./order-ticket";
+import { profitLossRatio } from "./trade-ratio";
 
 export type DraftProtection = {
   kind: "sl" | "tp";
@@ -27,11 +28,94 @@ export type ChartLine = {
   draggable?: boolean;
   cancelLabel?: string;
   submitSide?: Side;
+  plannedRatio?: number | null;
+  hidden?: boolean;
+  draftDefaultPrice?: number;
   unrealizedPnl?: number;
   protection?: { kind: "sl" | "tp"; position: Position };
   draftProtection?: DraftProtection;
   addProtection?: ("sl" | "tp")[];
 };
+
+export type DraftProtectionKind = "sl" | "tp";
+export type DraftProtectionVisibility = Record<DraftProtectionKind, boolean>;
+export const hiddenDraftProtection: DraftProtectionVisibility = {
+  sl: false,
+  tp: false,
+};
+
+/** Keep hidden draft exits in the ticket model so handles can launch them without
+ * creating native price lines, labels, or hit targets until revealed.
+ */
+export function isVisibleChartLine(line: ChartLine): boolean {
+  return !line.hidden && Number.isFinite(line.price) && line.price > 0;
+}
+
+export function draftProtectionLaunchPrice(line: ChartLine): number {
+  return Number.isFinite(line.price) && line.price > 0
+    ? line.price
+    : (line.draftDefaultPrice ?? 0);
+}
+
+export function draftChartLines(
+  draft: {
+    side: Side;
+    type: OrderType;
+    entry: number;
+    plannedEntry: number;
+    stopLoss: number;
+    takeProfit: number | null;
+    riskAmount: number;
+    visible: DraftProtectionVisibility;
+  },
+  palette: { accent: string; down: string; up: string },
+): ChartLine[] {
+  const {
+    side,
+    type,
+    entry,
+    plannedEntry,
+    stopLoss,
+    takeProfit,
+    riskAmount,
+    visible,
+  } = draft;
+  const base =
+    Number.isFinite(plannedEntry) && plannedEntry > 0 ? plannedEntry : entry;
+  const defaultPrice = (kind: DraftProtectionKind) =>
+    +(
+      base *
+      (kind === "sl"
+        ? side === "long"
+          ? 0.995
+          : 1.005
+        : side === "long"
+          ? 1.01
+          : 0.99)
+    ).toFixed(6);
+  return [
+    {
+      id: "draft-entry",
+      title: type === "stop" || type === "stop-limit" ? "TRIGGER" : "ENTRY",
+      price: entry,
+      color: palette.accent,
+      draggable: type !== "market",
+      cancelLabel: "Cancel order ticket",
+      submitSide: side,
+      plannedRatio: profitLossRatio(side, plannedEntry, stopLoss, takeProfit),
+    },
+    ...(["sl", "tp"] as const).map((kind) => ({
+      id: `draft-${kind}`,
+      title: `ORDER ${kind.toUpperCase()}`,
+      price: kind === "sl" ? stopLoss : (takeProfit ?? 0),
+      color: kind === "sl" ? palette.down : palette.up,
+      draggable: true,
+      draftProtection: { kind, side, type, plannedEntry, stopLoss, riskAmount },
+      draftDefaultPrice: defaultPrice(kind),
+      hidden: !visible[kind],
+    })),
+  ];
+}
 
 /** The right-side overlay replaces duplicate native titles and left labels. */
 export function hasChartLineControls(line: ChartLine): boolean {

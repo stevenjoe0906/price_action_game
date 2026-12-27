@@ -98,7 +98,13 @@ import {
   type ChartOrderType,
 } from "@/lib/order-ticket";
 import { CHART_THEMES, type Theme } from "@/lib/theme";
-import { workingChartLines, type ChartLine } from "@/lib/chart-lines";
+import {
+  draftChartLines,
+  hiddenDraftProtection,
+  workingChartLines,
+  type ChartLine,
+  type DraftProtectionKind,
+} from "@/lib/chart-lines";
 const PriceChart = dynamic(() => import("./PriceChart"), {
   ssr: false,
   loading: () => <div className="chart-loading">Preparing chart…</div>,
@@ -321,6 +327,7 @@ export default function TradingGame() {
   const [activityVisible, setActivityVisible] = useState(false);
   const [speed, setSpeed] = useState(1);
   const [ticket, setTicket] = useState(false);
+  const [draftVisible, setDraftVisible] = useState(hiddenDraftProtection);
   const [side, setSide] = useState<Side>("long");
   const [orderType, setOrderType] = useState<OrderType>(DEFAULT_ORDER_TYPE);
   const [entry, setEntry] = useState("100");
@@ -766,6 +773,7 @@ export default function TradingGame() {
     }
   };
   const changeSide = (s: Side) => {
+    setDraftVisible(hiddenDraftProtection);
     setSide(s);
     if (orderType === "stop-limit")
       setLimitPrice((+entry + (s === "long" ? 0.0001 : -0.0001)).toFixed(6));
@@ -775,6 +783,7 @@ export default function TradingGame() {
     setTp((p * (s === "long" ? 1.01 : 0.99)).toFixed(4));
   };
   const cancelTicket = () => {
+    setDraftVisible(hiddenDraftProtection);
     setTicket(false);
     setSide("long");
     setOrderType(DEFAULT_ORDER_TYPE);
@@ -837,6 +846,7 @@ export default function TradingGame() {
     )
       return;
     const draft = orderDraft(direction, type, clicked);
+    setDraftVisible(hiddenDraftProtection);
     setPlaying(false);
     stopHold();
     setError("");
@@ -861,6 +871,7 @@ export default function TradingGame() {
     setEntry(value);
   };
   const changeType = (type: OrderType) => {
+    setDraftVisible(hiddenDraftProtection);
     setOrderType(type);
     const p = gameRef.current?.last ?? 100;
     const e =
@@ -910,6 +921,26 @@ export default function TradingGame() {
     } catch (e) {
       setError(e instanceof Error ? e.message : "Order rejected.");
     }
+  };
+  const revealDraftProtection = (kind: DraftProtectionKind, price: number) => {
+    if (
+      !ticket ||
+      gameRef.current?.status !== "active" ||
+      locked.current ||
+      capturing.current
+    )
+      return null;
+    const original = kind === "sl" ? sl : tp;
+    const wasVisible = draftVisible[kind];
+    const setPrice = kind === "sl" ? setSl : setTp;
+    setDraftVisible((current) => ({ ...current, [kind]: true }));
+    if (!Number.isFinite(+original) || +original <= 0) setPrice(String(price));
+    // Escape/pointer cancellation restores both the exact original input and
+    // whether the line was visible before launching it from the trigger.
+    return () => {
+      setPrice(original);
+      setDraftVisible((current) => ({ ...current, [kind]: wasVisible }));
+    };
   };
   const onLinePreview = (id: string, p: number) => {
     if (id === "draft-entry") updateEntry(String(p));
@@ -973,44 +1004,21 @@ export default function TradingGame() {
     const palette = CHART_THEMES[settings.theme];
     const result = workingChartLines(game, palette);
     if (ticket && game?.status === "active") {
-      const protection = {
-        side,
-        type: orderType,
-        plannedEntry,
-        stopLoss: +sl,
-        riskAmount,
-      };
       result.push(
-        {
-          id: "draft-entry",
-          title:
-            orderType === "stop" || orderType === "stop-limit"
-              ? "TRIGGER"
-              : "ENTRY",
-          price: orderType === "market" ? game.last : +entry,
-          color: palette.accent,
-          draggable: orderType !== "market",
-          cancelLabel: "Cancel order ticket",
-          submitSide: side,
-        },
-        {
-          id: "draft-sl",
-          title: "ORDER SL",
-          price: +sl,
-          color: palette.down,
-          draggable: true,
-          draftProtection: { ...protection, kind: "sl" },
-        },
+        ...draftChartLines(
+          {
+            side,
+            type: orderType,
+            entry: orderType === "market" ? game.last : +entry,
+            plannedEntry,
+            stopLoss: +sl,
+            takeProfit: tp.trim() ? +tp : null,
+            riskAmount,
+            visible: draftVisible,
+          },
+          palette,
+        ),
       );
-      if (tp.trim())
-        result.push({
-          id: "draft-tp",
-          title: "ORDER TP",
-          price: +tp,
-          color: palette.up,
-          draggable: true,
-          draftProtection: { ...protection, kind: "tp" },
-        });
     }
     return result;
   }, [
@@ -1026,6 +1034,7 @@ export default function TradingGame() {
     tp,
     plannedEntry,
     riskAmount,
+    draftVisible,
   ]);
   const upnl = game ? unrealized(game) : 0;
   const closed = game?.trades ?? [];
@@ -1355,6 +1364,7 @@ export default function TradingGame() {
                 }
                 anchor={session?.candles.length ?? 0}
                 onAddProtection={addPositionProtection}
+                onRevealDraftProtection={revealDraftProtection}
                 onCancelLine={onCancelLine}
                 onPlaceOrder={placeOrder}
                 onLine={onLine}
@@ -1776,7 +1786,7 @@ export default function TradingGame() {
                   {orderType !== "market" ? "order" : "position"}
                 </button>
                 <p className="ticket-footnote">
-                  Drag the chart lines to fine-tune your entry and protection.
+                  Drag TP or SL from the entry label to set protection.
                 </p>
               </>
             )}
