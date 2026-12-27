@@ -100,8 +100,8 @@ export default function PositionProtection({
         ))}
       </div>
       <p className="protection-note">
-        Each active exit covers {position.qty.toFixed(3)} units. Add SL/TP to
-        restore a default level, or enter a price and update. A blank field
+        Each active exit covers {position.qty.toFixed(3)} units. Drag SL/TP from
+        the average price line or enter a price and update. A blank field
         removes that exit.
       </p>
       <button

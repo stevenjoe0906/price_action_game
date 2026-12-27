@@ -61,7 +61,6 @@ import {
   liquidationPrice,
   margin,
   modifyProtection,
-  restoreProtection,
   slip,
   submitOrder,
   unrealized,
@@ -833,7 +832,25 @@ export default function TradingGame() {
       gameRef.current?.status !== "active"
     )
       return;
-    safe((g) => restoreProtection(g, kind));
+    document
+      .querySelector<HTMLInputElement>(
+        `.position-protection input[aria-label="Position ${kind.toUpperCase()}"]`,
+      )
+      ?.focus();
+  };
+  const beginPositionProtection = (kind: DraftProtectionKind) => {
+    const current = gameRef.current;
+    if (
+      locked.current ||
+      capturing.current ||
+      current?.status !== "active" ||
+      !current.position ||
+      current.position[kind] !== null
+    )
+      return null;
+    const original = kind === "sl" ? positionSL : positionTP;
+    const setPrice = kind === "sl" ? setPositionSL : setPositionTP;
+    return () => setPrice(original);
   };
   const startTicket = () => {
     setTicket(true);
@@ -1405,6 +1422,7 @@ export default function TradingGame() {
                 }
                 anchor={session?.candles.length ?? 0}
                 onAddProtection={addPositionProtection}
+                onBeginPositionProtection={beginPositionProtection}
                 onRevealDraftProtection={revealDraftProtection}
                 onCancelLine={onCancelLine}
                 onPlaceOrder={placeOrder}

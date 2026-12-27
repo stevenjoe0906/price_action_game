@@ -91,7 +91,7 @@ export default function ChartCrosshair({
             overOrderDragger:
               event.target instanceof Element &&
               !!event.target.closest(
-                ".chart-line-target, .chart-control-drag, .chart-draft-protection",
+                ".chart-line-target, .chart-control-drag, .chart-draft-protection, .chart-position-protection",
               ),
           }
         : null;

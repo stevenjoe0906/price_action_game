@@ -25,6 +25,8 @@ export default function ChartLineControls({
   onDraftProtectionDrag,
   onDraftProtectionClick,
   onDraftProtectionKeyDown,
+  onPositionProtectionDrag,
+  onPositionProtectionKeyDown,
 }: {
   line: ChartLine;
   preview: LinePreview | null;
@@ -43,6 +45,14 @@ export default function ChartLineControls({
   ) => void;
   onDraftProtectionClick?: (kind: DraftProtectionKind) => void;
   onDraftProtectionKeyDown?: (
+    kind: DraftProtectionKind,
+    event: KeyboardEvent<HTMLButtonElement>,
+  ) => void;
+  onPositionProtectionDrag?: (
+    kind: DraftProtectionKind,
+    event: PointerEvent<HTMLButtonElement>,
+  ) => void;
+  onPositionProtectionKeyDown?: (
     kind: DraftProtectionKind,
     event: KeyboardEvent<HTMLButtonElement>,
   ) => void;
@@ -176,9 +186,13 @@ export default function ChartLineControls({
         <button
           key={kind}
           type="button"
-          className={`chart-add-protection ${kind}`}
+          className={`chart-add-protection chart-position-protection ${kind}`}
           aria-label={`Add position ${kind === "sl" ? "stop loss" : "take profit"}`}
-          title={`Add ${kind.toUpperCase()} at a default price, then drag or edit to adjust`}
+          title={`Drag ${kind.toUpperCase()} from the average price to set protection, or click to enter a price manually`}
+          onPointerDown={(event) => {
+            if (event.button === 0) onPositionProtectionDrag?.(kind, event);
+          }}
+          onKeyDown={(event) => onPositionProtectionKeyDown?.(kind, event)}
           onClick={(event) => {
             event.stopPropagation();
             onAdd(kind);

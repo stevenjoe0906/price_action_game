@@ -14,6 +14,7 @@ import {
   orderTypeLabel,
 } from "./order-ticket";
 import { profitLossRatio } from "./trade-ratio";
+import type { LinePreview } from "./line-drag";
 
 export type DraftProtection = {
   kind: "sl" | "tp";
@@ -37,6 +38,7 @@ export type ChartLine = {
   hidden?: boolean;
   draftProtectionHandles?: DraftProtectionKind[];
   unrealizedPnl?: number;
+  positionSnapshot?: Position;
   protection?: { kind: "sl" | "tp"; position: Position };
   draftProtection?: DraftProtection;
   addProtection?: ("sl" | "tp")[];
@@ -186,6 +188,56 @@ export function orderLineWidth(
   return line.draggable && line.id === draggingId ? 3 : 1;
 }
 
+function positionProtectionLine(
+  position: Position,
+  kind: DraftProtectionKind,
+  price: number,
+  palette: { up: string; down: string },
+  active: boolean,
+): ChartLine {
+  return {
+    id: `position-${kind}`,
+    title: `POSITION ${kind.toUpperCase()}`,
+    price,
+    color: kind === "sl" ? palette.down : palette.up,
+    draggable: active,
+    cancelLabel: `Cancel position ${kind === "sl" ? "stop loss" : "take profit"}`,
+    protection: { kind, position },
+  };
+}
+
+/** A missing position exit is drawn only while an actual drag previews a price.
+ * The engine position remains untouched until the release is validated.
+ */
+export function withPositionProtectionPreview(
+  lines: ChartLine[],
+  preview: LinePreview | null,
+  palette: { up: string; down: string },
+): ChartLine[] {
+  if (
+    !preview ||
+    !["position-sl", "position-tp"].includes(preview.id) ||
+    !Number.isFinite(preview.price) ||
+    preview.price <= 0 ||
+    lines.some((line) => line.id === preview.id)
+  )
+    return lines;
+  const entry = lines.find((line) => line.id === "position-entry");
+  const kind = preview.id === "position-sl" ? "sl" : "tp";
+  if (!entry?.positionSnapshot || !entry.addProtection?.includes(kind))
+    return lines;
+  return [
+    ...lines,
+    positionProtectionLine(
+      entry.positionSnapshot,
+      kind,
+      preview.price,
+      palette,
+      true,
+    ),
+  ];
+}
+
 export function workingChartLines(
   game: Game | null,
   palette: {
@@ -208,6 +260,7 @@ export function workingChartLines(
       price: p.entry,
       color: palette.neutral,
       unrealizedPnl: unrealized(game),
+      positionSnapshot: p,
       cancelLabel: active ? "Close entire position" : undefined,
       addProtection: active
         ? (["tp", "sl"] as const).filter((kind) => p[kind] === null)
@@ -221,26 +274,11 @@ export function workingChartLines(
         price: breakeven,
         color: palette.breakeven,
       });
-    if (p.sl !== null)
-      lines.push({
-        id: "position-sl",
-        title: "POSITION SL",
-        price: p.sl,
-        color: palette.down,
-        draggable: active,
-        cancelLabel: "Cancel position stop loss",
-        protection: { kind: "sl", position: p },
-      });
-    if (p.tp !== null)
-      lines.push({
-        id: "position-tp",
-        title: "POSITION TP",
-        price: p.tp,
-        color: palette.up,
-        draggable: active,
-        cancelLabel: "Cancel position take profit",
-        protection: { kind: "tp", position: p },
-      });
+    for (const kind of ["sl", "tp"] as const) {
+      const price = p[kind];
+      if (price !== null)
+        lines.push(positionProtectionLine(p, kind, price, palette, active));
+    }
   }
   for (const order of game.orders) {
     const prefix = `#${order.id}`;
