@@ -1,6 +1,10 @@
 "use client";
 import dynamic from "next/dynamic";
-import { averageRatio, formatRatio, profitLossRatio } from "@/lib/trade-ratio";
+import {
+  averageRatio,
+  formatRatio,
+  formatRiskMultiple,
+} from "@/lib/trade-ratio";
 import SummaryExport from "./SummaryExport";
 import TradeScreenshot from "./TradeScreenshot";
 import {
@@ -57,7 +61,9 @@ import {
   liquidationPrice,
   margin,
   modifyProtection,
-  restoreProtection,
+  marginOrderNotional,
+  orderQuantity,
+  FEE,
   slip,
   submitOrder,
   unrealized,
@@ -91,14 +97,23 @@ import {
 } from "@/lib/storage";
 import {
   estimateOrderCosts,
+  canSubmitDraftProtection,
+  hasValidDraftStopLoss,
   orderDraft,
   orderTypeLabel,
+  reverseDraftOrder,
   ORDER_TYPES,
   DEFAULT_ORDER_TYPE,
   type ChartOrderType,
 } from "@/lib/order-ticket";
 import { CHART_THEMES, type Theme } from "@/lib/theme";
-import { workingChartLines, type ChartLine } from "@/lib/chart-lines";
+import {
+  draftChartLines,
+  hiddenDraftProtection,
+  workingChartLines,
+  type ChartLine,
+  type DraftProtectionKind,
+} from "@/lib/chart-lines";
 const PriceChart = dynamic(() => import("./PriceChart"), {
   ssr: false,
   loading: () => <div className="chart-loading">Preparing chart…</div>,
@@ -321,13 +336,15 @@ export default function TradingGame() {
   const [activityVisible, setActivityVisible] = useState(false);
   const [speed, setSpeed] = useState(1);
   const [ticket, setTicket] = useState(false);
+  const [draftVisible, setDraftVisible] = useState(hiddenDraftProtection);
   const [side, setSide] = useState<Side>("long");
   const [orderType, setOrderType] = useState<OrderType>(DEFAULT_ORDER_TYPE);
   const [entry, setEntry] = useState("100");
   const [limitPrice, setLimitPrice] = useState("100.0001");
-  const [sl, setSl] = useState("99.5");
-  const [tp, setTp] = useState("101");
+  const [sl, setSl] = useState("");
+  const [tp, setTp] = useState("");
   const [leverage, setLeverage] = useState(10);
+  const [marginPercent, setMarginPercent] = useState(String(settings.risk));
   const [positionSL, setPositionSL] = useState("");
   const [positionTP, setPositionTP] = useState("");
   const [modal, setModal] = useState<
@@ -608,8 +625,8 @@ export default function TradingGame() {
       setTicket(false);
       setOrderType(DEFAULT_ORDER_TYPE);
       setEntry("100");
-      setSl("99.5");
-      setTp("101");
+      setSl("");
+      setTp("");
       setSide("long");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not load market data.");
@@ -766,15 +783,15 @@ export default function TradingGame() {
     }
   };
   const changeSide = (s: Side) => {
+    setDraftVisible(hiddenDraftProtection);
     setSide(s);
     if (orderType === "stop-limit")
       setLimitPrice((+entry + (s === "long" ? 0.0001 : -0.0001)).toFixed(6));
-    const p =
-      orderType === "market" ? (gameRef.current?.last ?? 100) : +entry || 100;
-    setSl((p * (s === "long" ? 0.995 : 1.005)).toFixed(4));
-    setTp((p * (s === "long" ? 1.01 : 0.99)).toFixed(4));
+    setSl("");
+    setTp("");
   };
   const cancelTicket = () => {
+    setDraftVisible(hiddenDraftProtection);
     setTicket(false);
     setSide("long");
     setOrderType(DEFAULT_ORDER_TYPE);
@@ -782,8 +799,8 @@ export default function TradingGame() {
     const current = gameRef.current?.last ?? 100;
     setEntry(String(current));
     setLimitPrice((current + 0.0001).toFixed(6));
-    setSl((current * 0.995).toFixed(6));
-    setTp((current * 1.01).toFixed(6));
+    setSl("");
+    setTp("");
     setError("");
   };
   const onCancelLine = (id: string) => {
@@ -819,9 +836,28 @@ export default function TradingGame() {
       gameRef.current?.status !== "active"
     )
       return;
-    safe((g) => restoreProtection(g, kind));
+    document
+      .querySelector<HTMLInputElement>(
+        `.position-protection input[aria-label="Position ${kind.toUpperCase()}"]`,
+      )
+      ?.focus();
+  };
+  const beginPositionProtection = (kind: DraftProtectionKind) => {
+    const current = gameRef.current;
+    if (
+      locked.current ||
+      capturing.current ||
+      current?.status !== "active" ||
+      !current.position ||
+      current.position[kind] !== null
+    )
+      return null;
+    const original = kind === "sl" ? positionSL : positionTP;
+    const setPrice = kind === "sl" ? setPositionSL : setPositionTP;
+    return () => setPrice(original);
   };
   const startTicket = () => {
+    setMarginPercent(String(settings.risk));
     setTicket(true);
     changeType(orderType);
   };
@@ -837,6 +873,8 @@ export default function TradingGame() {
     )
       return;
     const draft = orderDraft(direction, type, clicked);
+    setMarginPercent(String(settings.risk));
+    setDraftVisible(hiddenDraftProtection);
     setPlaying(false);
     stopHold();
     setError("");
@@ -844,8 +882,8 @@ export default function TradingGame() {
     setSide(direction);
     setOrderType(type);
     setEntry(String(draft.entry));
-    setSl(String(draft.sl));
-    setTp(String(draft.tp));
+    setSl("");
+    setTp("");
     if (draft.limit !== undefined) setLimitPrice(String(draft.limit));
     requestAnimationFrame(() =>
       document
@@ -861,6 +899,7 @@ export default function TradingGame() {
     setEntry(value);
   };
   const changeType = (type: OrderType) => {
+    setDraftVisible(hiddenDraftProtection);
     setOrderType(type);
     const p = gameRef.current?.last ?? 100;
     const e =
@@ -876,8 +915,8 @@ export default function TradingGame() {
             : 0.999);
     setEntry(e.toFixed(4));
     setLimitPrice((e + (side === "long" ? 0.0001 : -0.0001)).toFixed(6));
-    setSl((e * (side === "long" ? 0.995 : 1.005)).toFixed(4));
-    setTp((e * (side === "long" ? 1.01 : 0.99)).toFixed(4));
+    setSl("");
+    setTp("");
   };
   const placeOrder = () => {
     if (
@@ -894,8 +933,9 @@ export default function TradingGame() {
         type: orderType,
         entry: +entry,
         limit: orderType === "stop-limit" ? +limitPrice : undefined,
-        sl: +sl,
+        sl: sl.trim() ? +sl : null,
         tp: tp.trim() ? +tp : null,
+        marginPercent: +marginPercent,
         leverage,
         risk: settings.risk,
       });
@@ -911,6 +951,49 @@ export default function TradingGame() {
       setError(e instanceof Error ? e.message : "Order rejected.");
     }
   };
+  const commitDraftProtection = (kind: DraftProtectionKind, value: string) => {
+    (kind === "sl" ? setSl : setTp)(value);
+    const visible = { ...draftVisible, [kind]: true };
+    setDraftVisible(visible);
+    const current = gameRef.current;
+    if (!ticket || !current || current.status !== "active") return;
+    const next = reverseDraftOrder({
+      side,
+      type: orderType,
+      entry: orderType === "market" ? current.last : +entry,
+      last: current.last,
+      sl: +(kind === "sl" ? value : sl),
+      tp: (kind === "tp" ? value : tp).trim()
+        ? +(kind === "tp" ? value : tp)
+        : null,
+      visible,
+    });
+    if (next) {
+      // Do not call changeSide/changeType: they reset all the user's prices.
+      setSide(next.side);
+      setOrderType(next.type);
+      setError("");
+    }
+  };
+  const revealDraftProtection = (kind: DraftProtectionKind) => {
+    if (
+      !ticket ||
+      gameRef.current?.status !== "active" ||
+      locked.current ||
+      capturing.current
+    )
+      return null;
+    const original = kind === "sl" ? sl : tp;
+    const wasVisible = draftVisible[kind];
+    const setPrice = kind === "sl" ? setSl : setTp;
+    setDraftVisible((current) => ({ ...current, [kind]: true }));
+    // Escape/pointer cancellation restores both the exact original input and
+    // whether the line was visible before launching it from the trigger.
+    return () => {
+      setPrice(original);
+      setDraftVisible((current) => ({ ...current, [kind]: wasVisible }));
+    };
+  };
   const onLinePreview = (id: string, p: number) => {
     if (id === "draft-entry") updateEntry(String(p));
     else if (id === "draft-sl") setSl(String(p));
@@ -921,7 +1004,9 @@ export default function TradingGame() {
   const onLine = (id: string, p: number) => {
     if (capturing.current || locked.current) return;
     if (id.startsWith("draft-")) {
-      onLinePreview(id, p);
+      if (id === "draft-sl" || id === "draft-tp")
+        commitDraftProtection(id === "draft-sl" ? "sl" : "tp", String(p));
+      else onLinePreview(id, p);
       return;
     }
     const current = gameRef.current;
@@ -946,39 +1031,58 @@ export default function TradingGame() {
       setPositionTP(position?.tp ? String(+position.tp.toFixed(6)) : "");
     }
   };
+  const startingBalance = game
+    ? startingBalanceOf(game)
+    : settings.startingBalance;
+  const balance = game?.balance ?? startingBalance;
+  const plannedEntry =
+    orderType === "market"
+      ? slip(game?.last ?? 100, side)
+      : orderType === "stop-limit"
+        ? +limitPrice
+        : +entry;
+  const stopLoss = sl.trim() ? +sl : null;
+  const riskAmount = (balance * settings.risk) / 100;
+  const marginNotional = marginOrderNotional(balance, +marginPercent, leverage);
+  const qty =
+    stopLoss === null || hasValidDraftStopLoss(side, plannedEntry, stopLoss)
+      ? orderQuantity(plannedEntry, stopLoss, riskAmount, marginNotional)
+      : 0;
+  const validDraftProtection =
+    qty > 0 &&
+    canSubmitDraftProtection(
+      side,
+      plannedEntry,
+      stopLoss,
+      tp.trim() ? +tp : null,
+    );
+  const orderCosts = estimateOrderCosts(
+    side,
+    orderType,
+    plannedEntry,
+    +sl,
+    qty,
+  );
   const lines = useMemo<ChartLine[]>(() => {
     const palette = CHART_THEMES[settings.theme];
     const result = workingChartLines(game, palette);
     if (ticket && game?.status === "active") {
       result.push(
-        {
-          id: "draft-entry",
-          title:
-            orderType === "stop" || orderType === "stop-limit"
-              ? "TRIGGER"
-              : "ENTRY",
-          price: orderType === "market" ? game.last : +entry,
-          color: palette.accent,
-          draggable: orderType !== "market",
-          cancelLabel: "Cancel order ticket",
-          submitSide: side,
-        },
-        {
-          id: "draft-sl",
-          title: "ORDER SL",
-          price: +sl,
-          color: palette.down,
-          draggable: true,
-        },
+        ...draftChartLines(
+          {
+            side,
+            type: orderType,
+            entry: orderType === "market" ? game.last : +entry,
+            plannedEntry,
+            stopLoss,
+            takeProfit: tp.trim() ? +tp : null,
+            riskAmount,
+            marginNotional,
+            visible: draftVisible,
+          },
+          palette,
+        ),
       );
-      if (tp.trim())
-        result.push({
-          id: "draft-tp",
-          title: "ORDER TP",
-          price: +tp,
-          color: palette.up,
-          draggable: true,
-        });
     }
     return result;
   }, [
@@ -992,11 +1096,15 @@ export default function TradingGame() {
     entry,
     sl,
     tp,
+    plannedEntry,
+    riskAmount,
+    marginNotional,
+    stopLoss,
+    draftVisible,
   ]);
-  const startingBalance = game
-    ? startingBalanceOf(game)
-    : settings.startingBalance;
-  const balance = game?.balance ?? startingBalance;
+  const draftRatio = lines.find(
+    (line) => line.id === "draft-entry",
+  )?.plannedRatio;
   const upnl = game ? unrealized(game) : 0;
   const closed = game?.trades ?? [];
   const wins = closed.filter((t) => t.net > 0).length;
@@ -1006,25 +1114,6 @@ export default function TradingGame() {
   const refreshEnabled = canRefreshChart(game) && !loading && !captureJob;
   const revealSymbol = !!game && game.status !== "active";
   const marketSymbol = session?.symbol ?? "BTCUSDT";
-  const plannedEntry =
-    orderType === "market"
-      ? slip(game?.last ?? 100, side)
-      : orderType === "stop-limit"
-        ? +limitPrice
-        : +entry;
-  const stopDistance = Math.abs(plannedEntry - +sl);
-  const qty =
-    stopDistance > 0 && Number.isFinite(stopDistance)
-      ? (balance * settings.risk) / 100 / stopDistance
-      : 0;
-  const riskAmount = (balance * settings.risk) / 100;
-  const orderCosts = estimateOrderCosts(
-    side,
-    orderType,
-    plannedEntry,
-    +sl,
-    qty,
-  );
   const openSettings = () => {
     setDraft(settings);
     setDraftStartingBalance(String(settings.startingBalance));
@@ -1344,6 +1433,8 @@ export default function TradingGame() {
                 }
                 anchor={session?.candles.length ?? 0}
                 onAddProtection={addPositionProtection}
+                onBeginPositionProtection={beginPositionProtection}
+                onRevealDraftProtection={revealDraftProtection}
                 onCancelLine={onCancelLine}
                 onPlaceOrder={placeOrder}
                 onLine={onLine}
@@ -1509,7 +1600,7 @@ export default function TradingGame() {
                     </span>
                   )}
                   <span>
-                    SL <b>{price(o.sl)}</b>
+                    SL <b>{o.sl === null ? "—" : price(o.sl)}</b>
                   </span>
                   <span>
                     TP <b>{o.tp ? price(o.tp) : "—"}</b>
@@ -1698,26 +1789,38 @@ export default function TradingGame() {
                   <PriceInput
                     label="Stop loss"
                     value={sl}
-                    set={setSl}
-                    hint="Required"
+                    set={(value) => commitDraftProtection("sl", value)}
+                    hint="Optional"
                     accent="red"
                   />
                   <PriceInput
                     label="Take profit"
                     value={tp}
-                    set={setTp}
+                    set={(value) => commitDraftProtection("tp", value)}
                     hint="Optional"
                     accent="green"
                   />
                 </div>
+                {stopLoss === null && (
+                  <PriceInput
+                    label="Margin allocation"
+                    value={marginPercent}
+                    set={setMarginPercent}
+                    hint="% of balance"
+                  />
+                )}
                 <div className="risk-box">
-                  <div>
-                    <span>Risk per trade</span>
-                    <strong className="negative">
-                      {settings.risk}%{" "}
-                      <small className="negative">/ ${money(riskAmount)}</small>
-                    </strong>
-                  </div>
+                  {stopLoss !== null && (
+                    <div>
+                      <span>Risk per trade</span>
+                      <strong className="negative">
+                        {settings.risk}%{" "}
+                        <small className="negative">
+                          / ${money(riskAmount)}
+                        </small>
+                      </strong>
+                    </div>
+                  )}
                   <div>
                     <span>Position size</span>
                     <strong>
@@ -1727,12 +1830,28 @@ export default function TradingGame() {
                   </div>
                   <div>
                     <span>Est. margin</span>
-                    <strong>${money((qty * plannedEntry) / leverage)}</strong>
+                    <strong>
+                      {qty > 0
+                        ? `$${money((qty * plannedEntry) / leverage)}`
+                        : "—"}
+                    </strong>
                   </div>
-                  <div title="Estimated entry and stop-loss exit fees for this order, assuming no price gap">
-                    <span>Est. fee</span>
+                  <div
+                    title={
+                      stopLoss === null
+                        ? "Estimated entry fee only; exit fee depends on the eventual exit price."
+                        : "Estimated entry and stop-loss exit fees for this order, assuming no price gap"
+                    }
+                  >
+                    <span>
+                      {stopLoss === null ? "Est. entry fee" : "Est. fee"}
+                    </span>
                     <strong className="negative">
-                      {orderCosts ? `$${money(orderCosts.fee)}` : "—"}
+                      {stopLoss === null && qty > 0
+                        ? `$${money(qty * (orderType === "stop" ? slip(plannedEntry, side) : plannedEntry) * FEE)}`
+                        : orderCosts
+                          ? `$${money(orderCosts.fee)}`
+                          : "—"}
                     </strong>
                   </div>
                   <div title="Estimated total loss at the stop, including both fees and modeled slippage; actual fills can differ">
@@ -1741,23 +1860,18 @@ export default function TradingGame() {
                       {orderCosts ? `−$${money(orderCosts.loss)}` : "—"}
                     </strong>
                   </div>
-                  <div title="Planned gross profit : loss, before fees and exit slippage">
-                    <span>Est. TP/SL ratio</span>
-                    <strong>
-                      {formatRatio(
-                        profitLossRatio(
-                          side,
-                          plannedEntry,
-                          +sl,
-                          tp.trim() ? +tp : null,
-                        ),
-                      )}
-                    </strong>
-                  </div>
+                  {draftRatio != null && (
+                    <div title="Planned gross reward relative to risk, before fees and exit slippage">
+                      <span>Est. TP/SL ratio</span>
+                      <strong>{formatRiskMultiple(draftRatio)}</strong>
+                    </div>
+                  )}
                 </div>
                 <button
                   className={`finish-button submit-order ${side}`}
-                  disabled={!active || gameActionsDisabled}
+                  disabled={
+                    !active || gameActionsDisabled || !validDraftProtection
+                  }
                   onClick={placeOrder}
                 >
                   <Icon name="arrow" size={15} />
@@ -1765,7 +1879,9 @@ export default function TradingGame() {
                   {orderType !== "market" ? "order" : "position"}
                 </button>
                 <p className="ticket-footnote">
-                  Drag the chart lines to fine-tune your entry and protection.
+                  {stopLoss === null
+                    ? "No stop loss. Size is based on margin allocation and leverage; loss at SL and R are undefined."
+                    : "Size is based on the stop distance and your risk setting. TP and SL are optional."}
                 </p>
               </>
             )}
@@ -2619,7 +2735,7 @@ function PriceInput({
           placeholder="—"
           value={value}
           disabled={disabled}
-          onChange={(e) => set(e.target.value)}
+          onInput={(e) => set(e.currentTarget.value)}
         />
         <span>{disabled ? "≈" : ""}</span>
       </div>

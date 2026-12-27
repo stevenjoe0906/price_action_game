@@ -137,7 +137,7 @@ export default function ChartOrderMenu({
           </button>
         );
       })}
-      <p>Opens the ticket with SL and TP. Review before placing.</p>
+      <p>Opens a draft ticket. Set SL and optional TP before placing.</p>
     </div>
   );
 }

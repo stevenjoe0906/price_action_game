@@ -33,13 +33,13 @@ This specification incorporates the decisions agreed on October 20, 2026. The im
 ## Chart context menu
 
 - Right-click during an active chart to prepare orders at the clicked chart-price level. Above market: sell limit, buy stop-market, buy stop-limit. Below market: buy limit, sell stop-market, sell stop-limit.
-- Selecting an item opens the ticket and sets direction, order type, entry/trigger, SL, TP, and a stop-limit limit when applicable. Do not submit an order automatically. Use the same 0.5% SL / 1% TP default distances as Start Trading, with risk-based size.
+- Selecting an item opens the ticket and sets direction, order type, entry/trigger, and a stop-limit limit when applicable. Leave both SL and TP unset. Do not submit automatically; allow order submission with either or both protection prices unset.
 - Stop-limit orders activate on trigger and then fill only at their limit or better. Gap triggers can remain unfilled. Size/reserve margin from the limit, expose the limit field, and show triggered status in pending orders.
 - Hide the symbol in the menu, pause replay, dismiss with Escape/outside click, and keep the menu inside chart bounds.
 
 ## Drawing toolbar
 
-- Provide a free custom toolbar on the chart: select, trendline, ray, horizontal/vertical lines, rectangle, filled rectangle, Fibonacci retracement, trend-based Fibonacci extension, text annotations, up/down arrow markers, and a percentage/price-change ruler.
+- Provide a free custom toolbar on the chart: select, trendline, ray, horizontal/vertical lines, rectangle, filled rectangle, Fibonacci retracement, trend-based Fibonacci extension, Gann Box, text annotations, up/down arrow markers, and a percentage/price-change ruler.
 - Use click/tap placement for every anchor, with live cursor preview between clicks; releasing a drag must never complete new drawings. Single-anchor tools use one click, two-anchor tools two clicks, and trend-based extension three clicks. Preserve dragging for existing drawing movement and endpoint editing.
 - Hold Shift while drawing a trendline or editing its endpoints to constrain it horizontally or vertically relative to the opposite anchor. Choose the closer axis in screen pixels. Support click-to-place anchors and endpoint dragging, preview updates on Shift press/release without pointer movement, and exact final coordinates. Axis constraints take priority over magnet attraction; whole-object moves preserve geometry.
 - Include a separate filled rectangle with a translucent amber default background, no border, and editable colors; retain the outlined rectangle.
@@ -54,8 +54,8 @@ This specification incorporates the decisions agreed on October 20, 2026. The im
 ## Orders, risk, and position management
 
 - Order tabs: Stop market, Stop limit, Market, Limit. Default new/reset tickets to Stop market; support long and short directions.
-- **SL is required** for every entry to calculate risk-based size. Once filled, position SL and TP can each be canceled, re-added, or modified. TP is optional, and liquidation remains active without SL.
-- Calculate quantity automatically: **account balance x risk percentage / absolute entry-to-SL distance**. Do not include fees or slippage in the risk budget; market sizing uses the executable slipped entry.
+- **SL and TP are optional** for all order types. Once filled, position SL and TP can each be canceled, re-added, or modified. Liquidation remains active without SL.
+- Calculate quantity automatically with SL: **account balance x risk percentage / absolute entry-to-SL distance**. Without SL: **account balance x editable margin allocation percentage x leverage / sizing entry**. Initialize margin allocation from the configured risk percentage for each ticket, but do not describe it as a loss cap. Do not include fees or slippage in the risk budget; market sizing uses the executable slipped entry.
 - Users cannot directly edit quantity. Default risk **1%**, adjustable in settings.
 - Cross margin only; leverage choices **2x, 3x, 5x, 10x**.
 - Reject and warn when an order exceeds available margin. Reserve margin conservatively for pending orders and recheck at execution.
@@ -98,9 +98,11 @@ This specification incorporates the decisions agreed on October 20, 2026. The im
 
 - Order ticket cancel: × on the draft entry/trigger line and ticket header hides all draft lines and resets the ticket, leaving submitted orders and positions intact. Successful submission also resets the ticket.
 - Display every pending entry and attached SL/TP on the chart, with order ID, side, type, quantity, and any stop-limit limit price. An entry-line × cancels that pending order and removes its lines. Show one weighted average entry line for the net position.
-- Position SL/TP each cover the full remaining position; newest same-direction fill replaces both. Allow independent cancellation from chart/sidebar, re-adding via price fields, and modification through fields or dragging. Required entry SL sizing does not prevent canceling the position SL after execution.
+- Position SL/TP each cover the full remaining position; newest same-direction fill replaces both. Allow independent cancellation from chart/sidebar, re-adding via price fields, and modification through fields or dragging. Users can cancel or add SL after execution independently of entry sizing.
 
-- Missing position exits expose Add SL/Add TP in the padded sidebar and SL/TP buttons beside the average-entry chart label. Restore valid defaults from the current market without submitting a new entry; allow custom prices with inline directional validation. Chart text and action buttons must occupy separate non-overlapping slots outside the price axis.
+- Missing position exits expose Add SL/Add TP in the padded sidebar and SL/TP buttons beside the average-entry chart label. Leave missing protection prices unset until explicitly chosen, with inline directional validation against the current market and without submitting a new entry. Chart text and action buttons must occupy separate non-overlapping slots outside the price axis.
+
+- Draft TP/SL prices start unset and chart lines hidden. Small TP and SL handles on the entry/trigger line place levels only on a deliberate drag or explicit keyboard edit; a tap leaves an unset level blank. Manual input is supported; cancellation restores the pre-drag value and visibility. Hide each trigger-line handle once its own exit line is revealed with a drawable price, allowing edits directly on that line; clearing the price restores its handle. Keep an active launch handle mounted until drag release or cancellation. Show the live planned gross reward-to-risk multiple (e.g. 2R, 0.5R) on the trigger label and order ticket only once both levels have been explicitly set and are valid; manual ticket edits also reveal that level. Keep net P&L estimates on revealed exit lines. After both explicitly set prices form a valid opposite-side bracket, committing a draft protection edit/drag automatically reverses the draft side without resetting its trigger/SL/TP; choose a valid pending limit or stop-market type for the new direction, retaining market orders. Canceled drags and placed orders/positions never auto-reverse. Position controls are ordered TP, SL, floating P&L, POSITION LONG/SHORT label, close. Missing open-position TP/SL handles also launch deliberate drags with a live P&L preview; commit only a valid release relative to current price. Tapping or canceling keeps protection unset; sidebar Add focuses the input without prefilling a price.
 
 - Position SL/TP action labels must track live drag previews on every pointer move and restore on cancellation, matching the native line and price field. Use a faint neutral current-price guide, distinct from order/protection lines in both themes. Play and held Next/Right Arrow share the selected 1×–20× multiplier, including speed changes during a hold; Next still advances immediately on press.
 
@@ -108,6 +110,7 @@ This specification incorporates the decisions agreed on October 20, 2026. The im
 - Add an Indicators control with EMA 20 enabled by default and a show/hide checkbox. Calculate from revealed closes only, update incrementally during replay, and rebuild on chart changes. No TradingView.com indicator catalog or Pine integration is required.
 - Add independent MACD (12, 26, 9) and Wilder RSI (14) checkboxes, initially hidden. Use separate resizable panes on the shared time axis; MACD includes signal and histogram, RSI uses 30/50/70 guides and a 0–100 scale. Calculate only from revealed closes.
 - Fibonacci retracement uses two anchors, supports both swing directions, and displays 0/50/100/150/200% levels extending right within the price pane. Reuse drawing move/resize/color/hide/delete/undo/redo/cancellation controls. Reveal actual level prices only after the chart or game ends.
+- Gann Box uses two opposite anchors and bounded horizontal price levels at 0/25/50/75/100% from the first to the second anchor, with compact percentage labels when space permits. All four corners resize the box; dragging a level moves it. Reuse existing drawing interactions, magnet and history.
 
 ## Issue #9 interface refinements
 

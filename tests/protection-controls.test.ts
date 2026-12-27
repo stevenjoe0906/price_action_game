@@ -1,15 +1,18 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
-import { act, createElement, useState } from "react";
+import { act, createElement, useRef, useState } from "react";
 import PositionProtection from "../components/PositionProtection";
 import ChartLineControls from "../components/ChartLineControls";
-import { workingChartLines } from "../lib/chart-lines";
+import {
+  workingChartLines,
+  withPositionProtectionPreview,
+} from "../lib/chart-lines";
+import { createLineDrag, type LinePreview } from "../lib/line-drag";
 import {
   createGame,
   submitOrder,
   modifyProtection,
-  restoreProtection,
   advance,
   type Game,
 } from "../lib/engine";
@@ -56,7 +59,58 @@ test("long and short positions can cancel and restore exits from chart/sidebar c
       setSL(next.position!.sl === null ? "" : String(next.position!.sl));
       setTP(next.position!.tp === null ? "" : String(next.position!.tp));
     };
-    const add = (kind: "sl" | "tp") => commit(restoreProtection(game, kind));
+    const add = (kind: "sl" | "tp") =>
+      dom.window.document
+        .querySelector<HTMLInputElement>(
+          `input[aria-label="Position ${kind.toUpperCase()}"]`,
+        )!
+        .focus();
+    const [preview, setPreview] = useState<LinePreview | null>(null);
+    const gameRef = useRef(game);
+    gameRef.current = game;
+    const rollback = useRef<(() => void) | null>(null);
+    const [drag] = useState(() =>
+      createLineDrag({
+        toPrice: (y) => 200 - y,
+        start: () => {},
+        preview: (line) => {
+          (line.id === "position-sl" ? setSL : setTP)(String(line.price));
+          setPreview(line);
+        },
+        commit: (line) => {
+          const current = gameRef.current;
+          try {
+            commit(
+              modifyProtection(
+                current,
+                line.id === "position-sl" ? line.price : current.position!.sl,
+                line.id === "position-tp" ? line.price : current.position!.tp,
+              ),
+            );
+          } catch {
+            setSL(
+              current.position!.sl === null ? "" : String(current.position!.sl),
+            );
+            setTP(
+              current.position!.tp === null ? "" : String(current.position!.tp),
+            );
+          }
+        },
+        finish: () => setPreview(null),
+      }),
+    );
+    const launch = (kind: "sl" | "tp", y: number) => {
+      if (drag.active || game.position![kind] !== null) return;
+      const original = kind === "sl" ? sl : tp;
+      rollback.current = () => (kind === "sl" ? setSL : setTP)(original);
+      drag.begin(`position-${kind}`, game.position!.entry, y, 100, 3, true);
+    };
+    const finish = (cancel = false) => {
+      const unplaced = drag.active?.hasPreview === false;
+      drag.end(cancel);
+      if (cancel || unplaced) rollback.current?.();
+      rollback.current = null;
+    };
     const cancel = (kind: "sl" | "tp") =>
       commit(
         modifyProtection(
@@ -67,7 +121,13 @@ test("long and short positions can cancel and restore exits from chart/sidebar c
       );
     return createElement(
       "div",
-      {},
+      {
+        onPointerMove: (e: { clientY: number }) => drag.move(e.clientY),
+        onPointerUp: () => finish(),
+        onKeyDown: (e: { key: string }) => {
+          if (e.key === "Escape") finish(true);
+        },
+      },
       createElement(PositionProtection, {
         position: game.position!,
         last: game.last,
@@ -80,17 +140,22 @@ test("long and short positions can cancel and restore exits from chart/sidebar c
         onCancel: cancel,
         onApply: (s, t) => commit(modifyProtection(game, s, t)),
       }),
-      ...workingChartLines(game, CHART_THEMES.dark)
+      ...withPositionProtectionPreview(
+        workingChartLines(game, CHART_THEMES.dark),
+        preview,
+        CHART_THEMES.dark,
+      )
         .filter((line) => line.cancelLabel || line.addProtection?.length)
         .map((line) =>
           createElement(ChartLineControls, {
             key: line.id,
             line,
-            preview: null,
+            preview,
             toCoordinate: () => 100,
             paneHeight: 600,
             axisWidth: 82,
             onAdd: add,
+            onPositionProtectionDrag: (kind, e) => launch(kind, e.clientY),
             onCancel: () => cancel(line.id === "position-sl" ? "sl" : "tp"),
           }),
         ),
@@ -137,18 +202,90 @@ test("long and short positions can cancel and restore exits from chart/sidebar c
       clickLabel("Cancel position take profit");
       assert.equal(latest!.position!.sl, null);
       assert.equal(latest!.position!.tp, null);
+      const handle = (kind: "sl" | "tp") =>
+        doc.querySelector<HTMLButtonElement>(
+          `[aria-label="Add position ${kind === "sl" ? "stop loss" : "take profit"}"]`,
+        )!;
+      const avg = () =>
+        doc.querySelector(`[aria-label^="POSITION ${side.toUpperCase()}"]`)!;
+      assert.deepEqual(
+        [...avg().children].map((el) =>
+          el.classList.contains("chart-control-pnl")
+            ? "P&L"
+            : el.classList.contains("chart-control-label")
+              ? "POSITION"
+              : el.textContent,
+        ),
+        ["TP", "SL", "P&L", "POSITION", "×"],
+      );
+      const pointer = (target: Element, event: string, y: number) =>
+        act(() =>
+          target.dispatchEvent(
+            new dom.window.MouseEvent(event, {
+              bubbles: true,
+              cancelable: true,
+              button: 0,
+              clientY: y,
+            }),
+          ),
+        );
+      const dragPrice = (kind: "sl" | "tp", price: number) => {
+        pointer(handle(kind), "pointerdown", 100);
+        pointer(avg(), "pointermove", 200 - price);
+      };
       clickLabel("Add position stop loss");
-      assert.ok(
-        side === "long"
-          ? latest!.position!.sl! < 100
-          : latest!.position!.sl! > 100,
+      assert.equal(latest!.position!.sl, null);
+      assert.equal(
+        doc.activeElement?.getAttribute("aria-label"),
+        "Position SL",
       );
       click("Add TP");
-      assert.ok(
-        side === "long"
-          ? latest!.position!.tp! > 100
-          : latest!.position!.tp! < 100,
+      assert.equal(latest!.position!.tp, null);
+      assert.equal(
+        doc.activeElement?.getAttribute("aria-label"),
+        "Position TP",
       );
+      pointer(handle("sl"), "pointerdown", 100);
+      pointer(avg(), "pointerup", 100);
+      assert.equal(latest!.position!.sl, null, "tap does not create an exit");
+      dragPrice("sl", side === "long" ? 95 : 105);
+      assert.equal(
+        latest!.position!.sl,
+        null,
+        "preview never modifies the position",
+      );
+      assert.match(
+        doc.querySelector('[aria-label="POSITION SL"]')!.textContent!,
+        /SL −\$/,
+      );
+      assert.ok(handle("sl"));
+      act(() =>
+        avg().dispatchEvent(
+          new dom.window.KeyboardEvent("keydown", {
+            key: "Escape",
+            bubbles: true,
+          }),
+        ),
+      );
+      assert.equal(latest!.position!.sl, null);
+      assert.equal(doc.querySelector('[aria-label="POSITION SL"]'), null);
+      const invalid = side === "long" ? 105 : 95;
+      dragPrice("sl", invalid);
+      pointer(avg(), "pointerup", 200 - invalid);
+      assert.equal(
+        latest!.position!.sl,
+        null,
+        "wrong-side stop must not commit",
+      );
+      const slPrice = side === "long" ? 95 : 105;
+      dragPrice("sl", slPrice);
+      pointer(avg(), "pointerup", 200 - slPrice);
+      assert.equal(latest!.position!.sl, slPrice);
+      const tpPrice = side === "long" ? 110 : 90;
+      dragPrice("tp", tpPrice);
+      assert.equal(latest!.position!.tp, null);
+      pointer(avg(), "pointerup", 200 - tpPrice);
+      assert.equal(latest!.position!.tp, tpPrice);
       assert.equal(latest!.position!.qty, initialQty);
       assert.equal(
         doc.querySelector('[aria-label="Add position stop loss"]'),
@@ -186,7 +323,7 @@ test("long and short positions can cancel and restore exits from chart/sidebar c
   }
 });
 
-test("restored exits use the latest market price, preserve the other exit, and never submit a new entry", () => {
+test("explicit position exit prices validate against the latest market, preserve the other exit, and never submit a new entry", () => {
   for (const side of ["long", "short"] as const) {
     let g = submitOrder(createGame(100, 1), {
       side,
@@ -206,12 +343,14 @@ test("restored exits use the latest market price, preserve the other exit, and n
       close: side === "long" ? 102 : 98,
     });
     const snapshot = structuredClone(g);
-    const sl = restoreProtection(g, "sl");
-    assert.equal(sl.position!.sl, g.last * (side === "long" ? 0.995 : 1.005));
-    const tp = restoreProtection(sl, "tp");
-    assert.equal(tp.position!.sl, sl.position!.sl);
-    assert.equal(tp.position!.tp, g.last * (side === "long" ? 1.01 : 0.99));
-    assert.deepEqual(restoreProtection(tp, "tp"), tp);
+    const slPrice = side === "long" ? 100.25 : 99.75;
+    const tpPrice = side === "long" ? 104 : 96;
+    assert.throws(() => modifyProtection(g, g.last, null));
+    const sl = modifyProtection(g, slPrice, null);
+    assert.equal(sl.position!.sl, slPrice);
+    const tp = modifyProtection(sl, sl.position!.sl, tpPrice);
+    assert.equal(tp.position!.sl, slPrice);
+    assert.equal(tp.position!.tp, tpPrice);
     assert.equal(tp.position!.qty, g.position!.qty);
     assert.equal(tp.fills.length, g.fills.length);
     assert.deepEqual(g, snapshot);

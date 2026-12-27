@@ -4,6 +4,7 @@ import { JSDOM } from "jsdom";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import TradingGame from "../components/TradingGame";
+import { setTestProtection } from "./trading-ui-helper";
 import type { Summary } from "../lib/storage";
 
 test("saved balance changes affect new games and restarts without changing current charts or records", async () => {
@@ -173,6 +174,7 @@ test("saved balance changes affect new games and restarts without changing curre
     for (let i = 0; i < 5; i++) {
       await click("Start trading");
       await click("Market");
+      await setTestProtection(doc);
       await click("Open long position");
       await click("100%");
     }

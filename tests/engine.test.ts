@@ -453,7 +453,7 @@ test("canceling SL leaves TP active and canceling TP leaves SL active", () => {
   );
   assert.equal(sl.trades[0].reason, "Stop loss");
 });
-test("canceling SL does not disable cross-margin liquidation or required entry sizing", () => {
+test("canceling SL does not disable cross-margin liquidation", () => {
   const g = modifyProtection(open({ sl: 50, risk: 50, tp: null }), null, null);
   const liq = liquidationPrice(g)!;
   const done = advance(
@@ -462,12 +462,6 @@ test("canceling SL does not disable cross-margin liquidation or required entry s
   );
   assert.equal(done.liquidated, true);
   assert.equal(done.position, null);
-  assert.throws(() =>
-    submitOrder(createGame(100, 1), {
-      ...order,
-      sl: null as unknown as number,
-    }),
-  );
 });
 test("long and short additions replace protection for the full position at its weighted average entry", () => {
   for (const side of ["long", "short"] as const) {

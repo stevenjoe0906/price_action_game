@@ -8,6 +8,7 @@ export type DrawingKind =
   | "measure"
   | "fib"
   | "fib-extension"
+  | "gann-box"
   | "text"
   | "arrow-up"
   | "arrow-down";
@@ -24,6 +25,43 @@ export type Drawing = {
   text?: string;
   color: DrawingColor;
 };
+export const GANN_BOX_HANDLES = [
+  "from",
+  "to",
+  "from-x-to-y",
+  "to-x-from-y",
+] as const;
+export type DrawingHandle = (typeof GANN_BOX_HANDLES)[number] | "third";
+
+/** Mixed corners share one time coordinate and one price coordinate with the
+ * diagonal placement anchors; editing one leaves the opposite corner fixed.
+ */
+export function drawingHandlePoint(drawing: Drawing, handle: DrawingHandle) {
+  if (handle === "from-x-to-y")
+    return { logical: drawing.from.logical, price: drawing.to.price };
+  if (handle === "to-x-from-y")
+    return { logical: drawing.to.logical, price: drawing.from.price };
+  return drawing[handle];
+}
+export function resizeDrawingHandle(
+  drawing: Drawing,
+  handle: DrawingHandle,
+  target: DrawingPoint,
+): Drawing {
+  if (handle === "from-x-to-y")
+    return {
+      ...drawing,
+      from: { ...drawing.from, logical: target.logical },
+      to: { ...drawing.to, price: target.price },
+    };
+  if (handle === "to-x-from-y")
+    return {
+      ...drawing,
+      from: { ...drawing.from, price: target.price },
+      to: { ...drawing.to, logical: target.logical },
+    };
+  return { ...drawing, [handle]: target };
+}
 export type DrawingHistory = {
   past: Drawing[][];
   present: Drawing[];
@@ -146,5 +184,14 @@ export function fibonacciExtensionLevels(
   return [0, 1].map((level) => ({
     level,
     price: third.price + (to.price - from.price) * level,
+  }));
+}
+
+export const GANN_BOX_LEVELS = [0, 0.25, 0.5, 0.75, 1] as const;
+/** Divide the signed swing into quarters, independently of its time span. */
+export function gannBoxLevels(from: DrawingPoint, to: DrawingPoint) {
+  return GANN_BOX_LEVELS.map((level) => ({
+    level,
+    price: from.price + (to.price - from.price) * level,
   }));
 }

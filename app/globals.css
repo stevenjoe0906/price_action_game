@@ -2627,14 +2627,6 @@ select {
   touch-action: none;
   user-select: none;
 }
-.chart-control-drag:hover,
-.chart-line-controls.is-dragging .chart-control-drag {
-  background: var(--panel-raised);
-}
-.chart-control-drag:focus-visible {
-  outline: 2px solid currentColor;
-  outline-offset: -2px;
-}
 .chart-line-cancel,
 .chart-add-protection,
 .chart-order-confirm {
@@ -2657,13 +2649,50 @@ select {
 .chart-line-cancel {
   font-size: 1.125rem;
 }
+/* Entry and position actions precede their labels, keeping the price-side
+   label beside the fixed right-side cancel button. */
+.chart-line-controls.actions-first > .chart-control-label {
+  border-left: 1px solid currentColor;
+  border-radius: 0;
+}
+.chart-line-controls.actions-first > :first-child {
+  border-left: 0;
+  border-radius: 3px 0 0 3px;
+}
+.chart-line-controls.actions-first > :last-child {
+  border-radius: 0 3px 3px 0;
+}
 .chart-control-pnl {
   flex-shrink: 0;
   padding: 0 7px;
   border-left: 1px solid var(--border);
   font-weight: 600;
 }
+.chart-control-ratio,
+.chart-control-ratio-placeholder {
+  flex: 0 0 76px;
+  width: 76px;
+  padding: 0 5px;
+  border-left: 1px solid var(--border);
+  color: var(--text-secondary);
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.chart-control-ratio-placeholder {
+  visibility: hidden;
+}
+.chart-add-protection {
+  min-width: 44px;
+}
+.chart-draft-protection,
+.chart-position-protection {
+  cursor: ns-resize;
+  touch-action: none;
+  user-select: none;
+}
 .chart-order-confirm {
+  min-width: 64px;
   padding: 0 10px;
   font-weight: 600;
 }
@@ -2674,11 +2703,6 @@ select {
 .chart-order-confirm.short {
   color: var(--red);
   background: color-mix(in srgb, var(--red) 16%, var(--panel));
-}
-.chart-order-confirm:hover:not(:disabled),
-.chart-order-confirm:focus-visible {
-  outline: 2px solid currentColor;
-  outline-offset: -2px;
 }
 .chart-order-confirm:disabled {
   opacity: 0.5;
@@ -2712,10 +2736,28 @@ select {
   line-height: 1.5;
 }
 
-.chart-line-cancel:hover,
-.chart-line-cancel:focus-visible {
-  background: var(--panel-raised);
-  outline: 2px solid var(--accent);
+/* Use a solid hover/focus fill instead of expanding or outlining the
+   compact chart controls. Use the same high-contrast palette in either theme. */
+.chart-line-controls button:not(:disabled):is(:hover, :focus-visible),
+.chart-line-controls.is-dragging .chart-control-drag {
+  background: #40535b;
+  color: #fff;
+  outline: none;
+  filter: none;
+}
+.chart-line-controls
+  :is(.chart-order-confirm.long, .chart-add-protection.tp):not(:disabled):is(
+    :hover,
+    :focus-visible
+  ) {
+  background: #11664f;
+}
+.chart-line-controls
+  :is(.chart-order-confirm.short, .chart-add-protection.sl):not(:disabled):is(
+    :hover,
+    :focus-visible
+  ) {
+  background: #a73744;
 }
 
 .chart-indicators {

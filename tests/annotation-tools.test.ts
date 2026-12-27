@@ -407,3 +407,130 @@ test("ray and both rectangle tools finish only on a second click; filled rectang
     ui.close();
   }
 });
+
+test("Gann Box previews five bounded quarter levels, resizes all corners, moves and supports drawing history", async () => {
+  const ui = await setup();
+  const box = () => ui.host.querySelector('[data-kind="gann-box"]')!;
+  const handle = (name: string) =>
+    box().querySelector(`[data-handle="${name}"]`)!;
+  const levels = () => [...box().querySelectorAll("[data-level]")];
+  const coordinates = () =>
+    levels().map((level) => {
+      const line = level.querySelector("line")!;
+      return ["x1", "x2", "y1", "y2"].map(
+        (attribute) => +line.getAttribute(attribute)!,
+      );
+    });
+  const checkLevels = (
+    left: number,
+    right: number,
+    first: number,
+    last: number,
+  ) => {
+    assert.deepEqual(
+      levels().map((l) => Number(l.getAttribute("data-level"))),
+      [0, 0.25, 0.5, 0.75, 1],
+    );
+    for (const [i, [x1, x2, y1, y2]] of coordinates().entries()) {
+      assert.equal(x1, left);
+      assert.equal(x2, right);
+      const expected = first + ((last - first) * i) / 4;
+      assert.ok(Math.abs(y1 - expected) < 1e-8, `${y1} != ${expected}`);
+      assert.equal(y1, y2);
+    }
+  };
+  const drag = (
+    target: Element,
+    x: number,
+    y: number,
+    nx: number,
+    ny: number,
+  ) => {
+    ui.pointer(target, "pointerdown", x, y);
+    ui.pointer(ui.svg, "pointermove", nx, ny);
+    ui.pointer(ui.svg, "pointerup", nx, ny);
+  };
+  try {
+    ui.click("Gann Box");
+    assert.ok(ui.locked());
+    ui.pointer(ui.svg, "pointerdown", 100, 100);
+    ui.pointer(ui.svg, "pointermove", 300, 300);
+    checkLevels(100, 300, 100, 300);
+    ui.pointer(ui.svg, "pointerup", 300, 300);
+    assert.ok(ui.svg.classList.contains("is-placing"));
+    assert.equal(box().querySelectorAll(".drawing-handle").length, 0);
+    ui.pointer(ui.svg, "pointerdown", 300, 300);
+    ui.pointer(ui.svg, "pointerup", 300, 300);
+    assert.equal(ui.svg.classList.contains("is-placing"), false);
+    assert.equal(box().querySelectorAll(".drawing-handle").length, 4);
+    assert.deepEqual(
+      levels().map((l) => l.querySelector("text")!.textContent),
+      ["0%", "25%", "50%", "75%", "100%"],
+    );
+    assert.equal(
+      box().querySelector("rect"),
+      null,
+      "no shaded fill or extra box borders",
+    );
+
+    drag(handle("from-x-to-y"), 100, 300, 80, 320);
+    checkLevels(80, 300, 100, 320);
+    drag(handle("to-x-from-y"), 300, 100, 340, 80);
+    checkLevels(80, 340, 80, 320);
+    drag(handle("from"), 80, 80, 60, 60);
+    checkLevels(60, 340, 60, 320);
+    drag(handle("to"), 340, 320, 360, 340);
+    checkLevels(60, 360, 60, 340);
+
+    // Every level stays attached to the two logical/time anchors when moved.
+    drag(
+      levels()[2].querySelector('line[stroke="transparent"]')!,
+      200,
+      200,
+      220,
+      220,
+    );
+    checkLevels(80, 380, 80, 360);
+    ui.click("Undo drawing");
+    checkLevels(60, 360, 60, 340);
+    ui.click("Redo drawing");
+    checkLevels(80, 380, 80, 360);
+    ui.pointer(
+      levels()[2].querySelector('line[stroke="transparent"]')!,
+      "pointerdown",
+      200,
+      220,
+    );
+    ui.pointer(ui.svg, "pointerup", 200, 220);
+    ui.click("red drawing color");
+    assert.equal(
+      levels()[2].querySelector("line")!.getAttribute("stroke"),
+      "var(--drawing-red)",
+    );
+    ui.click("Delete selected drawing");
+    assert.equal(box(), null);
+    ui.click("Undo drawing");
+    checkLevels(80, 380, 80, 360);
+    ui.click("Hide drawings");
+    assert.equal(box(), null);
+    ui.click("Show drawings");
+    checkLevels(80, 380, 80, 360);
+
+    // A reverse time/price swing has the same bounded width; the first click remains 0%.
+    ui.click("Clear drawings");
+    ui.click("Gann Box");
+    ui.pointer(ui.svg, "pointerdown", 400, 300);
+    ui.pointer(ui.svg, "pointerup", 400, 300);
+    ui.pointer(ui.svg, "pointerdown", 150, 100);
+    ui.pointer(ui.svg, "pointerup", 150, 100);
+    checkLevels(150, 400, 300, 100);
+    ui.click("Gann Box");
+    ui.pointer(ui.svg, "pointerdown", 300, 200);
+    ui.pointer(ui.svg, "pointerup", 300, 200);
+    ui.key(ui.dom.window.document.body, "Escape");
+    assert.equal(ui.host.querySelectorAll('[data-kind="gann-box"]').length, 1);
+    checkLevels(150, 400, 300, 100);
+  } finally {
+    ui.close();
+  }
+});

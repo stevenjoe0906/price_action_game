@@ -13,11 +13,16 @@ import {
   measure,
   fibonacciLevels,
   fibonacciExtensionLevels,
+  gannBoxLevels,
+  GANN_BOX_HANDLES,
+  drawingHandlePoint,
+  resizeDrawingHandle,
   moveDrawing,
   rayEnd,
   type Drawing,
   type DrawingColor,
   type DrawingKind,
+  type DrawingHandle,
   type DrawingPoint,
 } from "@/lib/drawings";
 
@@ -50,7 +55,7 @@ type PointerPosition = Pick<
 type Edit = {
   original: Drawing;
   start: DrawingPoint;
-  handle: "move" | "from" | "to" | "third";
+  handle: "move" | DrawingHandle;
   preview: Drawing;
 };
 const tools: { id: Tool; name: string; path: string }[] = [
@@ -78,6 +83,11 @@ const tools: { id: Tool; name: string; path: string }[] = [
     id: "fib-extension",
     name: "Trend-Based Fib Extension",
     path: "M3 19 9 10 14 15 21 4M14 4h8M14 15h8",
+  },
+  {
+    id: "gann-box",
+    name: "Gann Box",
+    path: "M4 4h16M4 8h16M4 12h16M4 16h16M4 20h16M4 4v16M20 4v16",
   },
   { id: "text", name: "Text", path: "M4 5h16M12 5v16M8 21h8M4 5v3m16-3v3" },
   { id: "arrow-up", name: "Arrow Up", path: "m12 3-9 10h6v8h6v-8h6Z" },
@@ -412,7 +422,7 @@ export default function ChartDrawings({
     event: PointerPosition,
   ): Drawing => {
     const handle = current.handle === "move" ? "from" : current.handle;
-    const original = current.original[handle];
+    const original = drawingHandlePoint(current.original, handle);
     if (!original) return current.original;
     const raw = {
       logical: original.logical + (p.logical - current.start.logical),
@@ -430,7 +440,7 @@ export default function ChartDrawings({
       return moveDrawing(current.original, original, target);
     if (["text", "arrow-up", "arrow-down"].includes(current.original.kind))
       return { ...current.original, from: target, to: target };
-    return { ...current.original, [current.handle]: target };
+    return resizeDrawingHandle(current.original, handle, target);
   };
   const validAnchors = (drawing: Drawing) =>
     drawing.from.price > 0 &&
@@ -521,8 +531,12 @@ export default function ChartDrawings({
       const x = event.clientX - bounds.left,
         y = event.clientY - bounds.top;
       let distance = Infinity;
-      for (const candidate of ["from", "to", "third"] as const) {
-        const anchor = drawing[candidate];
+      const candidates =
+        drawing.kind === "gann-box"
+          ? GANN_BOX_HANDLES
+          : (["from", "to", "third"] as const);
+      for (const candidate of candidates) {
+        const anchor = drawingHandlePoint(drawing, candidate);
         const pixel = anchor && screen(anchor);
         if (!pixel) continue;
         const next = Math.hypot(x - pixel.x, y - pixel.y);
@@ -577,6 +591,7 @@ export default function ChartDrawings({
     const c = drawing.third ? screen(drawing.third) : null;
     if (!a || !b || (drawing.third && !c)) return null;
     const isFib = drawing.kind === "fib" || drawing.kind === "fib-extension";
+    const isGann = drawing.kind === "gann-box";
     const levels =
       drawing.kind === "fib-extension"
         ? drawing.third
@@ -657,6 +672,48 @@ export default function ChartDrawings({
             fill={stroke}
             pointerEvents="all"
           />
+        ) : isGann ? (
+          <>
+            {gannBoxLevels(drawing.from, drawing.to).map(({ level, price }) => {
+              const levelY = series?.priceToCoordinate(price);
+              if (levelY == null) return null;
+              return (
+                <g key={level} data-level={level}>
+                  <line
+                    x1={x}
+                    y1={levelY}
+                    x2={x + width}
+                    y2={levelY}
+                    stroke={stroke}
+                    strokeWidth={active ? 1.5 : 1}
+                    pointerEvents="none"
+                  />
+                  <line
+                    x1={x}
+                    y1={levelY}
+                    x2={x + width}
+                    y2={levelY}
+                    stroke="transparent"
+                    strokeWidth="14"
+                    pointerEvents="stroke"
+                  />
+                  {width >= 55 * textScale && height >= 64 * textScale && (
+                    <text
+                      x={x + width - 9 * textScale}
+                      y={levelY - 4 * textScale}
+                      textAnchor="end"
+                      fontSize={11 * textScale}
+                      fontFamily="monospace"
+                      fill={stroke}
+                      pointerEvents="none"
+                    >
+                      {level * 100}%
+                    </text>
+                  )}
+                </g>
+              );
+            })}
+          </>
         ) : isFib ? (
           <>
             <polyline
@@ -822,7 +879,13 @@ export default function ChartDrawings({
                 ? []
                 : [["to", b]]),
               ...(c ? [["third", c]] : []),
-            ] as ["from" | "to" | "third", { x: number; y: number }][]
+              ...(isGann
+                ? [
+                    ["from-x-to-y", { x: a.x, y: b.y }],
+                    ["to-x-from-y", { x: b.x, y: a.y }],
+                  ]
+                : []),
+            ] as [DrawingHandle, { x: number; y: number }][]
           ).map(([handle, p]) => (
             <g key={handle} className="drawing-endpoint">
               <circle
@@ -833,7 +896,7 @@ export default function ChartDrawings({
                 pointerEvents="all"
                 className="drawing-handle"
                 data-handle={handle}
-                aria-label={`Resize ${handle === "from" ? "start" : handle === "third" ? "pullback" : "end"} of ${drawing.kind}`}
+                aria-label={`Resize ${handle === "from" ? "start" : handle === "third" ? "pullback" : handle === "from-x-to-y" ? "start-time/end-price corner" : handle === "to-x-from-y" ? "end-time/start-price corner" : "end"} of ${drawing.kind}`}
                 onPointerDown={(event) => beginEdit(event, drawing, handle)}
               />
               <circle

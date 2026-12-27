@@ -2,6 +2,7 @@
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type PointerEvent as ReactPointerEvent,
@@ -42,7 +43,15 @@ import type { Side } from "@/lib/engine";
 import { CHART_THEMES, type Theme } from "@/lib/theme";
 import type { Candle, Fill } from "@/lib/engine";
 import { createLineDrag, type LinePreview } from "@/lib/line-drag";
-import { orderLineWidth, type ChartLine } from "@/lib/chart-lines";
+import {
+  draftProtectionLaunchPrice,
+  hasChartLineControls,
+  isVisibleChartLine,
+  orderLineWidth,
+  withPositionProtectionPreview,
+  type ChartLine,
+  type DraftProtectionKind,
+} from "@/lib/chart-lines";
 export type { ChartLine } from "@/lib/chart-lines";
 type Props = {
   candles: Candle[];
@@ -54,6 +63,8 @@ type Props = {
   onCancelLine: (id: string) => void;
   onPlaceOrder: () => void;
   onAddProtection: (kind: "sl" | "tp") => void;
+  onBeginPositionProtection: (kind: DraftProtectionKind) => (() => void) | null;
+  onRevealDraftProtection: (kind: DraftProtectionKind) => (() => void) | null;
   onLine: (id: string, price: number) => void;
   onLinePreview: (id: string, price: number) => void;
   onDragStart: () => void;
@@ -73,6 +84,8 @@ export default function PriceChart({
   onCancelLine,
   onPlaceOrder,
   onAddProtection,
+  onBeginPositionProtection,
+  onRevealDraftProtection,
   onLinePreview,
   onDragStart,
   textScale,
@@ -132,7 +145,24 @@ export default function PriceChart({
   }, []);
   const [revision, redraw] = useState(0);
   const [dragging, setDragging] = useState<LinePreview | null>(null);
+  const renderedLines = useMemo(
+    () => withPositionProtectionPreview(lines, dragging, CHART_THEMES[theme]),
+    [lines, dragging, theme],
+  );
   const drag = useRef<ReturnType<typeof createLineDrag> | null>(null);
+  const protectionRollback = useRef<(() => void) | null>(null);
+  const dragPointer = useRef<number | null>(null);
+  const finishLineDrag = useCallback((cancel = false) => {
+    const rollback = protectionRollback.current;
+    const unplaced = drag.current?.active?.hasPreview === false;
+    protectionRollback.current = null;
+    dragPointer.current = null;
+    try {
+      drag.current?.end(cancel);
+    } finally {
+      if (cancel || unplaced) rollback?.();
+    }
+  }, []);
   if (!drag.current)
     drag.current = createLineDrag({
       toPrice: (y) => series.current?.coordinateToPrice(y) ?? null,
@@ -410,9 +440,7 @@ export default function PriceChart({
   useEffect(() => {
     const s = series.current;
     if (!s) return;
-    const valid = lines.filter(
-      (line) => Number.isFinite(line.price) && line.price > 0,
-    );
+    const valid = renderedLines.filter(isVisibleChartLine);
     const ids = new Set(valid.map((line) => line.id));
     for (const [id, native] of priceLines.current) {
       if (!ids.has(id)) {
@@ -430,24 +458,34 @@ export default function PriceChart({
         lineWidth: orderLineWidth(line, dragging?.id),
         lineStyle: LineStyle.Dashed,
         axisLabelVisible: true,
-        title: line.cancelLabel || line.addProtection?.length ? "" : line.title,
+        title: hasChartLineControls(line) ? "" : line.title,
       };
       const native = priceLines.current.get(line.id);
       if (native) native.applyOptions(options);
       else priceLines.current.set(line.id, s.createPriceLine(options));
     }
     redraw((n) => n + 1);
-  }, [lines, dragging?.id]);
+  }, [renderedLines, dragging?.id]);
   useEffect(() => {
     const move = (event: PointerEvent) => {
-      if (!drag.current?.active || !container.current) return;
+      if (
+        !drag.current?.active ||
+        !container.current ||
+        event.pointerId !== dragPointer.current
+      )
+        return;
       event.preventDefault();
       drag.current.move(
         event.clientY - container.current.getBoundingClientRect().top,
       );
     };
-    const up = () => drag.current?.end();
-    const cancel = () => drag.current?.end(true);
+    const up = (event: PointerEvent) => {
+      if (event.pointerId === dragPointer.current) finishLineDrag();
+    };
+    const cancel = () => finishLineDrag(true);
+    const cancelPointer = (event: PointerEvent) => {
+      if (event.pointerId === dragPointer.current) cancel();
+    };
     const key = (event: KeyboardEvent) => {
       if (event.key === "Escape" && drag.current?.active) {
         event.preventDefault();
@@ -456,17 +494,17 @@ export default function PriceChart({
     };
     window.addEventListener("pointermove", move, { passive: false });
     window.addEventListener("pointerup", up);
-    window.addEventListener("pointercancel", cancel);
+    window.addEventListener("pointercancel", cancelPointer);
     window.addEventListener("blur", cancel);
     window.addEventListener("keydown", key);
     return () => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
-      window.removeEventListener("pointercancel", cancel);
+      window.removeEventListener("pointercancel", cancelPointer);
       window.removeEventListener("blur", cancel);
       window.removeEventListener("keydown", key);
     };
-  }, []);
+  }, [finishLineDrag]);
   void revision;
   const beginLineDrag = (
     event: ReactPointerEvent<HTMLButtonElement>,
@@ -484,6 +522,7 @@ export default function PriceChart({
     event.preventDefault();
     event.stopPropagation();
     event.currentTarget.setPointerCapture(event.pointerId);
+    dragPointer.current = event.pointerId;
     drag.current?.begin(
       line.id,
       line.price,
@@ -506,6 +545,116 @@ export default function PriceChart({
       line.id,
       +(line.price + (event.key === "ArrowUp" ? step : -step)).toFixed(6),
     );
+  };
+  const draftTarget = (kind: DraftProtectionKind) => {
+    if (!canTrade || drag.current?.active) return null;
+    const line = lines.find((candidate) => candidate.id === `draft-${kind}`);
+    if (!line) return null;
+    const existing = draftProtectionLaunchPrice(line);
+    const trigger = lines.find((candidate) => candidate.id === "draft-entry");
+    const price = existing ?? trigger?.price;
+    if (price == null || !Number.isFinite(price) || price <= 0) return null;
+    return { ...line, price, unplaced: existing === null };
+  };
+  const focusDraftProtection = (kind: DraftProtectionKind) => {
+    document
+      .querySelector<HTMLInputElement>(
+        `.order-panel input[aria-label="${kind === "sl" ? "Stop loss" : "Take profit"}"]`,
+      )
+      ?.focus();
+  };
+  const beginDraftProtectionDrag = (
+    kind: DraftProtectionKind,
+    event: ReactPointerEvent<HTMLButtonElement>,
+    trigger: ChartLine,
+  ) => {
+    const line = draftTarget(kind);
+    const y = series.current?.priceToCoordinate(trigger.price);
+    if (
+      !line ||
+      y == null ||
+      !Number.isFinite(y) ||
+      !container.current ||
+      event.button !== 0
+    )
+      return;
+    event.preventDefault();
+    event.stopPropagation();
+    const rollback = onRevealDraftProtection(kind);
+    if (!rollback) return;
+    protectionRollback.current = rollback;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    dragPointer.current = event.pointerId;
+    // Use the entry/trigger coordinate (not the existing hidden exit) as
+    // the grab origin. An unset exit stays unset until an actual move
+    // supplies a valid price; a tap cannot create a protection order.
+    drag.current?.begin(
+      line.id,
+      line.price,
+      event.clientY - container.current.getBoundingClientRect().top,
+      y,
+      3,
+      line.unplaced,
+    );
+  };
+  const adjustDraftProtection = (
+    kind: DraftProtectionKind,
+    event: ReactKeyboardEvent<HTMLButtonElement>,
+  ) => {
+    if (!["ArrowUp", "ArrowDown"].includes(event.key)) return;
+    const line = draftTarget(kind);
+    if (line && onRevealDraftProtection(kind)) adjustLinePrice(event, line);
+  };
+  const beginPositionProtectionDrag = (
+    kind: DraftProtectionKind,
+    event: ReactPointerEvent<HTMLButtonElement>,
+    avg: ChartLine,
+  ) => {
+    const y = series.current?.priceToCoordinate(avg.price);
+    if (
+      !canTrade ||
+      drag.current?.active ||
+      !avg.addProtection?.includes(kind) ||
+      y == null ||
+      !Number.isFinite(y) ||
+      !container.current ||
+      event.button !== 0
+    )
+      return;
+    event.preventDefault();
+    event.stopPropagation();
+    const rollback = onBeginPositionProtection(kind);
+    if (!rollback) return;
+    protectionRollback.current = rollback;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    dragPointer.current = event.pointerId;
+    drag.current?.begin(
+      `position-${kind}`,
+      avg.price,
+      event.clientY - container.current.getBoundingClientRect().top,
+      y,
+      3,
+      true,
+    );
+  };
+  const adjustPositionProtection = (
+    kind: DraftProtectionKind,
+    event: ReactKeyboardEvent<HTMLButtonElement>,
+    avg: ChartLine,
+  ) => {
+    if (
+      !canTrade ||
+      drag.current?.active ||
+      !avg.addProtection?.includes(kind) ||
+      !["ArrowUp", "ArrowDown"].includes(event.key)
+    )
+      return;
+    if (onBeginPositionProtection(kind))
+      adjustLinePrice(event, {
+        ...avg,
+        id: `position-${kind}`,
+        draggable: true,
+      });
   };
   const paneTop = (index: number) => {
     const pane = api.current?.panes()[index]?.getHTMLElement();
@@ -536,7 +685,7 @@ export default function PriceChart({
           if (clicked === null || !Number.isFinite(clicked) || clicked <= 0)
             return;
           event.preventDefault();
-          drag.current?.end(true);
+          finishLineDrag(true);
           onDragStart();
           setContext({ x, y, price: +clicked.toFixed(6) });
         }}
@@ -627,8 +776,8 @@ export default function PriceChart({
         >
           PRICE ACTION<span>READ THE MARKET. TRUST YOUR PROCESS.</span>
         </div>
-        {lines
-          .filter((l) => l.draggable && l.price > 0)
+        {renderedLines
+          .filter((l) => l.draggable && isVisibleChartLine(l))
           .map((l) => {
             const y = series.current?.priceToCoordinate(
               dragging?.id === l.id ? dragging.price : l.price,
@@ -650,7 +799,7 @@ export default function PriceChart({
                 onPointerDown={(event) => beginLineDrag(event, l)}
                 onKeyDown={(event) => adjustLinePrice(event, l)}
               >
-                {!l.protection && (
+                {!l.protection && !l.draftProtection && (
                   <span className="chart-line-label">
                     {l.title} <span>↕</span>
                     <strong>
@@ -665,18 +814,16 @@ export default function PriceChart({
             );
           })}
         {canTrade &&
-          lines
+          renderedLines
             .filter(
-              (line) =>
-                (line.cancelLabel || line.addProtection?.length) &&
-                Number.isFinite(line.price) &&
-                line.price > 0,
+              (line) => hasChartLineControls(line) && isVisibleChartLine(line),
             )
             .map((line) => (
               <ChartLineControls
                 key={`controls-${line.id}`}
                 line={line}
                 preview={dragging}
+                keepActiveDraftHandle={protectionRollback.current !== null}
                 toCoordinate={(price) =>
                   series.current?.priceToCoordinate(price)
                 }
@@ -685,12 +832,23 @@ export default function PriceChart({
                 onDragStart={(event) => beginLineDrag(event, line)}
                 onPriceKeyDown={(event) => adjustLinePrice(event, line)}
                 onConfirm={onPlaceOrder}
+                onDraftProtectionDrag={(kind, event) =>
+                  beginDraftProtectionDrag(kind, event, line)
+                }
+                onDraftProtectionClick={focusDraftProtection}
+                onDraftProtectionKeyDown={adjustDraftProtection}
+                onPositionProtectionDrag={(kind, event) =>
+                  beginPositionProtectionDrag(kind, event, line)
+                }
+                onPositionProtectionKeyDown={(kind, event) =>
+                  adjustPositionProtection(kind, event, line)
+                }
                 onCancel={() => {
-                  drag.current?.end(true);
+                  finishLineDrag(true);
                   onCancelLine(line.id);
                 }}
                 onAdd={(kind) => {
-                  drag.current?.end(true);
+                  finishLineDrag(true);
                   onAddProtection(kind);
                 }}
               />

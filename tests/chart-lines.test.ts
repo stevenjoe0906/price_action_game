@@ -71,7 +71,7 @@ test("a position has one average-entry line; its removable protection follows th
   let lines = workingChartLines(g, palette);
   assert.equal(lines.filter((line) => line.id === "position-entry").length, 1);
   assert.equal(lines[0].price, g.position!.entry);
-  assert.match(lines[0].title, /AVG LONG/);
+  assert.match(lines[0].title, /POSITION LONG/);
   for (const line of lines.filter((line) => !line.protection))
     assert.ok(line.title.includes(g.position!.qty.toFixed(3)));
   assert.equal(lines[0].cancelLabel, "Close entire position");

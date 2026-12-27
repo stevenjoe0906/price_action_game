@@ -4,6 +4,7 @@ import { JSDOM } from "jsdom";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import TradingGame from "../components/TradingGame";
+import { setTestProtection } from "./trading-ui-helper";
 
 for (const [side, exit] of [
   ["long", "take profit"],
@@ -101,6 +102,7 @@ for (const [side, exit] of [
       await click("Start trading");
       await click("Market");
       if (side === "short") await click("↘ Sell / Short");
+      await setTestProtection(doc, side);
       await click(`Open ${side} position`);
       assert.ok(doc.querySelector(".position-pnl"));
       await next();
