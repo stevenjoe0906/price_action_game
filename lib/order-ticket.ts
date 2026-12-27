@@ -55,12 +55,17 @@ export function hasValidDraftStopLoss(
 export function canSubmitDraftProtection(
   side: Side,
   entry: number,
-  sl: number,
+  sl: number | null,
   tp: number | null,
 ): boolean {
   return (
-    hasValidDraftStopLoss(side, entry, sl) &&
-    (tp === null || profitLossRatio(side, entry, sl, tp) !== null)
+    Number.isFinite(entry) &&
+    entry > 0 &&
+    (sl === null || hasValidDraftStopLoss(side, entry, sl)) &&
+    (tp === null ||
+      (Number.isFinite(tp) &&
+        tp > 0 &&
+        (side === "long" ? tp > entry : tp < entry)))
   );
 }
 
@@ -75,7 +80,7 @@ export function reverseDraftOrder(input: {
   type: OrderType;
   entry: number;
   last: number;
-  sl: number;
+  sl: number | null;
   tp: number | null;
   visible: { sl: boolean; tp: boolean };
 }): { side: Side; type: OrderType } | null {

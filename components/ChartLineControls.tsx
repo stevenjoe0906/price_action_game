@@ -106,23 +106,24 @@ export default function ChartLineControls({
         {label}
       </span>
     );
+  const isPosition = line.unrealizedPnl !== undefined;
+  const pnlControl = line.unrealizedPnl !== undefined && (
+    <span
+      className={`chart-control-pnl ${line.unrealizedPnl >= 0 ? "positive" : "negative"}`}
+      title="Gross unrealized P&L in USDT (before fees and exit slippage)"
+    >
+      {formatChartPnl(line.unrealizedPnl)}
+    </span>
+  );
   return (
     <div
-      className={`chart-line-controls${line.submitSide ? " is-draft-entry" : ""}${preview?.id === line.id ? " is-dragging" : ""}`}
+      className={`chart-line-controls${line.submitSide || isPosition ? " actions-first" : ""}${preview?.id === line.id ? " is-dragging" : ""}`}
       role="group"
       aria-label={line.title}
       style={{ top: y, right: axisWidth + 8, color: line.color }}
       onPointerDown={(event) => event.stopPropagation()}
     >
-      {!line.submitSide && labelControl}
-      {line.unrealizedPnl !== undefined && (
-        <span
-          className={`chart-control-pnl ${line.unrealizedPnl >= 0 ? "positive" : "negative"}`}
-          title="Gross unrealized P&L in USDT (before fees and exit slippage)"
-        >
-          {formatChartPnl(line.unrealizedPnl)}
-        </span>
-      )}
+      {!line.submitSide && !isPosition && labelControl}
       {line.plannedRatio != null ? (
         <span
           className="chart-control-ratio"
@@ -201,6 +202,8 @@ export default function ChartLineControls({
           {kind.toUpperCase()}
         </button>
       ))}
+      {isPosition && pnlControl}
+      {isPosition && labelControl}
       {line.cancelLabel && (
         <button
           type="button"

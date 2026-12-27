@@ -206,7 +206,18 @@ test("long and short positions can cancel and restore exits from chart/sidebar c
         doc.querySelector<HTMLButtonElement>(
           `[aria-label="Add position ${kind === "sl" ? "stop loss" : "take profit"}"]`,
         )!;
-      const avg = () => doc.querySelector('[aria-label^="AVG"]')!;
+      const avg = () =>
+        doc.querySelector(`[aria-label^="POSITION ${side.toUpperCase()}"]`)!;
+      assert.deepEqual(
+        [...avg().children].map((el) =>
+          el.classList.contains("chart-control-pnl")
+            ? "P&L"
+            : el.classList.contains("chart-control-label")
+              ? "POSITION"
+              : el.textContent,
+        ),
+        ["TP", "SL", "P&L", "POSITION", "×"],
+      );
       const pointer = (target: Element, event: string, y: number) =>
         act(() =>
           target.dispatchEvent(

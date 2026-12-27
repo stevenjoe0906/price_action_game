@@ -61,6 +61,9 @@ import {
   liquidationPrice,
   margin,
   modifyProtection,
+  marginOrderNotional,
+  orderQuantity,
+  FEE,
   slip,
   submitOrder,
   unrealized,
@@ -341,6 +344,7 @@ export default function TradingGame() {
   const [sl, setSl] = useState("");
   const [tp, setTp] = useState("");
   const [leverage, setLeverage] = useState(10);
+  const [marginPercent, setMarginPercent] = useState(String(settings.risk));
   const [positionSL, setPositionSL] = useState("");
   const [positionTP, setPositionTP] = useState("");
   const [modal, setModal] = useState<
@@ -853,6 +857,7 @@ export default function TradingGame() {
     return () => setPrice(original);
   };
   const startTicket = () => {
+    setMarginPercent(String(settings.risk));
     setTicket(true);
     changeType(orderType);
   };
@@ -868,6 +873,7 @@ export default function TradingGame() {
     )
       return;
     const draft = orderDraft(direction, type, clicked);
+    setMarginPercent(String(settings.risk));
     setDraftVisible(hiddenDraftProtection);
     setPlaying(false);
     stopHold();
@@ -922,17 +928,14 @@ export default function TradingGame() {
       return;
     try {
       if (!gameRef.current) return;
-      if (!sl.trim()) {
-        setError("Set a stop loss before placing the order.");
-        return;
-      }
       const next = submitOrder(gameRef.current, {
         side,
         type: orderType,
         entry: +entry,
         limit: orderType === "stop-limit" ? +limitPrice : undefined,
-        sl: +sl,
+        sl: sl.trim() ? +sl : null,
         tp: tp.trim() ? +tp : null,
+        marginPercent: +marginPercent,
         leverage,
         risk: settings.risk,
       });
@@ -1038,16 +1041,21 @@ export default function TradingGame() {
       : orderType === "stop-limit"
         ? +limitPrice
         : +entry;
-  const validSL = hasValidDraftStopLoss(side, plannedEntry, +sl);
-  const validDraftProtection = canSubmitDraftProtection(
-    side,
-    plannedEntry,
-    +sl,
-    tp.trim() ? +tp : null,
-  );
-  const stopDistance = Math.abs(plannedEntry - +sl);
-  const qty = validSL ? (balance * settings.risk) / 100 / stopDistance : 0;
+  const stopLoss = sl.trim() ? +sl : null;
   const riskAmount = (balance * settings.risk) / 100;
+  const marginNotional = marginOrderNotional(balance, +marginPercent, leverage);
+  const qty =
+    stopLoss === null || hasValidDraftStopLoss(side, plannedEntry, stopLoss)
+      ? orderQuantity(plannedEntry, stopLoss, riskAmount, marginNotional)
+      : 0;
+  const validDraftProtection =
+    qty > 0 &&
+    canSubmitDraftProtection(
+      side,
+      plannedEntry,
+      stopLoss,
+      tp.trim() ? +tp : null,
+    );
   const orderCosts = estimateOrderCosts(
     side,
     orderType,
@@ -1066,9 +1074,10 @@ export default function TradingGame() {
             type: orderType,
             entry: orderType === "market" ? game.last : +entry,
             plannedEntry,
-            stopLoss: +sl,
+            stopLoss,
             takeProfit: tp.trim() ? +tp : null,
             riskAmount,
+            marginNotional,
             visible: draftVisible,
           },
           palette,
@@ -1089,6 +1098,8 @@ export default function TradingGame() {
     tp,
     plannedEntry,
     riskAmount,
+    marginNotional,
+    stopLoss,
     draftVisible,
   ]);
   const draftRatio = lines.find(
@@ -1589,7 +1600,7 @@ export default function TradingGame() {
                     </span>
                   )}
                   <span>
-                    SL <b>{price(o.sl)}</b>
+                    SL <b>{o.sl === null ? "—" : price(o.sl)}</b>
                   </span>
                   <span>
                     TP <b>{o.tp ? price(o.tp) : "—"}</b>
@@ -1779,7 +1790,7 @@ export default function TradingGame() {
                     label="Stop loss"
                     value={sl}
                     set={(value) => commitDraftProtection("sl", value)}
-                    hint="Required"
+                    hint="Optional"
                     accent="red"
                   />
                   <PriceInput
@@ -1790,14 +1801,26 @@ export default function TradingGame() {
                     accent="green"
                   />
                 </div>
+                {stopLoss === null && (
+                  <PriceInput
+                    label="Margin allocation"
+                    value={marginPercent}
+                    set={setMarginPercent}
+                    hint="% of balance"
+                  />
+                )}
                 <div className="risk-box">
-                  <div>
-                    <span>Risk per trade</span>
-                    <strong className="negative">
-                      {settings.risk}%{" "}
-                      <small className="negative">/ ${money(riskAmount)}</small>
-                    </strong>
-                  </div>
+                  {stopLoss !== null && (
+                    <div>
+                      <span>Risk per trade</span>
+                      <strong className="negative">
+                        {settings.risk}%{" "}
+                        <small className="negative">
+                          / ${money(riskAmount)}
+                        </small>
+                      </strong>
+                    </div>
+                  )}
                   <div>
                     <span>Position size</span>
                     <strong>
@@ -1813,10 +1836,22 @@ export default function TradingGame() {
                         : "—"}
                     </strong>
                   </div>
-                  <div title="Estimated entry and stop-loss exit fees for this order, assuming no price gap">
-                    <span>Est. fee</span>
+                  <div
+                    title={
+                      stopLoss === null
+                        ? "Estimated entry fee only; exit fee depends on the eventual exit price."
+                        : "Estimated entry and stop-loss exit fees for this order, assuming no price gap"
+                    }
+                  >
+                    <span>
+                      {stopLoss === null ? "Est. entry fee" : "Est. fee"}
+                    </span>
                     <strong className="negative">
-                      {orderCosts ? `$${money(orderCosts.fee)}` : "—"}
+                      {stopLoss === null && qty > 0
+                        ? `$${money(qty * (orderType === "stop" ? slip(plannedEntry, side) : plannedEntry) * FEE)}`
+                        : orderCosts
+                          ? `$${money(orderCosts.fee)}`
+                          : "—"}
                     </strong>
                   </div>
                   <div title="Estimated total loss at the stop, including both fees and modeled slippage; actual fills can differ">
@@ -1844,7 +1879,9 @@ export default function TradingGame() {
                   {orderType !== "market" ? "order" : "position"}
                 </button>
                 <p className="ticket-footnote">
-                  Set a stop loss to place an order. Take profit is optional.
+                  {stopLoss === null
+                    ? "No stop loss. Size is based on margin allocation and leverage; loss at SL and R are undefined."
+                    : "Size is based on the stop distance and your risk setting. TP and SL are optional."}
                 </p>
               </>
             )}

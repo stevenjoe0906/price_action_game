@@ -44,7 +44,7 @@ test("entry and protection labels start live drags while cancel/add controls sta
       {
         id: "position-entry",
         price: 100,
-        title: "AVG LONG",
+        title: "POSITION LONG",
         color: "gray",
         addProtection: ["sl"],
       },
@@ -141,12 +141,12 @@ test("entry and protection labels start live drags while cancel/add controls sta
   try {
     act(() => root.render(createElement(Harness)));
     assert.equal(
-      doc.querySelector('[aria-label="Drag AVG LONG label"]'),
+      doc.querySelector('[aria-label="Drag POSITION LONG label"]'),
       null,
       "Executed average entry stays read-only",
     );
     assert.equal(
-      doc.querySelector('[aria-label="AVG LONG"] .chart-control-label')!
+      doc.querySelector('[aria-label="POSITION LONG"] .chart-control-label')!
         .tagName,
       "SPAN",
     );

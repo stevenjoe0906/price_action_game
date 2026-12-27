@@ -103,20 +103,12 @@ test("restart requires confirmation, retains trade history and rejects storage/d
     );
     assert.ok(!doc.querySelector(".instrument")?.textContent?.includes("SPY"));
     await click("Start trading");
-    const risk = doc.querySelector(".risk-box")!;
-    assert.ok(!risk.textContent?.includes("Est. TP/SL ratio"));
-    for (const label of ["Risk per trade", "Est. fee", "Est. loss at SL"]) {
-      const row = [...risk.querySelectorAll("div")].find(
-        (el) => el.querySelector("span")?.textContent === label,
-      )!;
-      assert.ok(row, `Missing ${label}`);
-      assert.ok(row.querySelector("strong.negative"), `${label} is not red`);
-      if (label === "Risk per trade")
-        assert.match(row.querySelector("strong")!.textContent!, /\$[\d,.]+/);
-      else assert.equal(row.querySelector("strong")!.textContent, "—");
-    }
+    const risk = () => doc.querySelector(".risk-box")!;
+    assert.ok(!risk().textContent?.includes("Est. TP/SL ratio"));
+    assert.ok(!risk().textContent?.includes("Risk per trade"));
+    assert.ok(doc.querySelector('input[aria-label="Margin allocation"]'));
     const estimate = (label: string) =>
-      [...risk.querySelectorAll("div")]
+      [...risk().querySelectorAll("div")]
         .find((el) => el.querySelector("span")?.textContent === label)!
         .querySelector("strong")!.textContent;
     const editProtection = (label: string, value: string) =>
@@ -140,18 +132,34 @@ test("restart requires confirmation, retains trade history and rejects storage/d
         .value,
       "",
     );
+    assert.equal(button("Place long order").disabled, false);
+    assert.match(estimate("Est. margin")!, /^\$[\d,.]+$/);
+    assert.match(estimate("Est. entry fee")!, /^\$[\d,.]+$/);
+    assert.equal(estimate("Est. loss at SL"), "—");
+    editProtection("Margin allocation", "0");
     assert.equal(button("Place long order").disabled, true);
-    assert.equal(estimate("Est. margin"), "—");
+    editProtection("Margin allocation", "2");
+    assert.equal(button("Place long order").disabled, false);
+    assert.equal(estimate("Est. margin"), "$200.00");
+    await click("Place long order");
+    const pending = doc.querySelector(".pending-row")!;
+    assert.ok(pending.textContent?.includes("SL —"));
+    assert.ok(pending.textContent?.includes("TP —"));
+    await act(async () =>
+      pending.querySelector<HTMLButtonElement>("button")!.click(),
+    );
+    assert.equal(doc.querySelector(".pending-row"), null);
+    await click("Start trading");
     const trigger = +doc.querySelector<HTMLInputElement>(
       'input[aria-label="Trigger price"]',
     )!.value;
     editProtection("Stop loss", String(trigger - 1));
     assert.equal(button("Place long order").disabled, false);
-    assert.ok(!risk.textContent?.includes("Est. TP/SL ratio"));
+    assert.ok(!risk().textContent?.includes("Est. TP/SL ratio"));
     editProtection("Take profit", String(trigger + 0.5));
     assert.equal(estimate("Est. TP/SL ratio"), "0.5R");
     editProtection("Take profit", "");
-    assert.ok(!risk.textContent?.includes("Est. TP/SL ratio"));
+    assert.ok(!risk().textContent?.includes("Est. TP/SL ratio"));
     editProtection("Stop loss", String(trigger + 1));
     assert.ok(button("Place long order"));
     editProtection("Take profit", String(trigger - 0.5));
@@ -174,9 +182,9 @@ test("restart requires confirmation, retains trade history and rejects storage/d
     assert.equal(estimate("Est. TP/SL ratio"), "0.5R");
     const originalFee = estimate("Est. fee");
     await click("Market");
-    assert.ok(!risk.textContent?.includes("Est. TP/SL ratio"));
-    assert.notEqual(estimate("Est. fee"), originalFee);
-    assert.equal(button("Open long position").disabled, true);
+    assert.ok(!risk().textContent?.includes("Est. TP/SL ratio"));
+    assert.notEqual(estimate("Est. entry fee"), originalFee);
+    assert.equal(button("Open long position").disabled, false);
     await setTestProtection(doc);
     await click("Open long position");
     assert.ok(doc.querySelector(".position-pnl"));
@@ -240,7 +248,7 @@ test("restart requires confirmation, retains trade history and rejects storage/d
     for (let trade = 1; trade <= 30; trade++) {
       await click("Start trading");
       await click("Market");
-      await setTestProtection(doc, "long", false);
+      if (trade !== 1) await setTestProtection(doc, "long", false);
       assert.equal(
         doc.querySelector<HTMLInputElement>('input[aria-label="Take profit"]')!
           .value,

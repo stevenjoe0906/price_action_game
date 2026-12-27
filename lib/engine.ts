@@ -54,7 +54,7 @@ export type Order = {
   entry: number;
   limit?: number;
   triggered?: boolean;
-  sl: number;
+  sl: number | null;
   tp: number | null;
   qty: number;
   leverage: number;
@@ -132,10 +132,12 @@ export type OrderInput = {
   type: OrderType;
   entry: number;
   limit?: number;
-  sl: number;
+  sl: number | null;
   tp: number | null;
   leverage: number;
   risk: number;
+  /** Percentage of balance allocated as margin when SL is unset. */
+  marginPercent?: number;
 };
 const direction = (s: Side) => (s === "long" ? 1 : -1);
 const copy = (g: Game): Game => structuredClone(g);
@@ -349,7 +351,7 @@ function execute(g: Game, o: Order, price: number, mark = price): boolean {
       projectedEquity <= 0
     ) {
       g.notice =
-        "Order rejected: insufficient available margin. Reduce risk or increase leverage.";
+        "Order rejected: insufficient available margin. Reduce order size or increase leverage.";
       return false;
     }
     const paid = recordFill(candidate, o.side, qty, price, "Entry");
@@ -376,6 +378,37 @@ function execute(g: Game, o: Order, price: number, mark = price): boolean {
   Object.assign(g, candidate);
   return true;
 }
+/** Use a stop-distance risk budget when an SL is specified; otherwise size
+ * from the explicitly allocated leveraged margin. No synthetic exit is created. */
+export function orderQuantity(
+  entry: number,
+  sl: number | null,
+  riskAmount: number,
+  marginNotional: number,
+): number {
+  const qty =
+    sl === null ? marginNotional / entry : riskAmount / Math.abs(entry - sl);
+  return Number.isFinite(entry) &&
+    entry > 0 &&
+    (sl === null || (Number.isFinite(sl) && sl > 0)) &&
+    Number.isFinite(qty) &&
+    qty > 0
+    ? qty
+    : 0;
+}
+
+export function marginOrderNotional(
+  balance: number,
+  marginPercent: number,
+  leverage: number,
+): number {
+  return Number.isFinite(marginPercent) &&
+    marginPercent > 0 &&
+    marginPercent <= 100
+    ? (balance * marginPercent * leverage) / 100
+    : 0;
+}
+
 export function submitOrder(original: Game, input: OrderInput): Game {
   const g = copy(original);
   g.notice = "";
@@ -393,15 +426,18 @@ export function submitOrder(original: Game, input: OrderInput): Game {
     );
   const sizingEntry = input.type === "stop-limit" ? input.limit! : entry;
   if (
-    ![entry, input.sl, input.risk, input.leverage].every(Number.isFinite) ||
+    ![entry, input.risk, input.leverage].every(Number.isFinite) ||
     entry <= 0 ||
-    input.sl <= 0 ||
+    (input.sl !== null && (!Number.isFinite(input.sl) || input.sl <= 0)) ||
     input.risk <= 0 ||
     input.risk > 100 ||
     ![2, 3, 5, 10].includes(input.leverage)
   )
     throw new Error("Enter valid prices, leverage, and risk (0–100%).");
-  if (input.side === "long" ? input.sl >= sizingEntry : input.sl <= sizingEntry)
+  if (
+    input.sl !== null &&
+    (input.side === "long" ? input.sl >= sizingEntry : input.sl <= sizingEntry)
+  )
     throw new Error(
       "Stop loss must be below a long entry or above a short entry.",
     );
@@ -430,9 +466,22 @@ export function submitOrder(original: Game, input: OrderInput): Game {
         "Limit buys belong at or below price; limit sells at or above. Stop buys belong above price; stop sells below.",
       );
   }
-  const qty = (g.balance * input.risk) / 100 / Math.abs(sizingEntry - input.sl);
-  if (!Number.isFinite(qty) || qty <= 0)
-    throw new Error("Insufficient balance or invalid stop distance.");
+  const qty = orderQuantity(
+    sizingEntry,
+    input.sl,
+    (g.balance * input.risk) / 100,
+    marginOrderNotional(
+      g.balance,
+      input.marginPercent ?? input.risk,
+      input.leverage,
+    ),
+  );
+  if (qty <= 0)
+    throw new Error(
+      input.sl === null
+        ? "Enter a valid margin allocation (0–100%) and ensure sufficient balance."
+        : "Insufficient balance or invalid stop distance.",
+    );
   const o: Order = {
     id: g.nextId++,
     ...input,
@@ -466,7 +515,7 @@ export function submitOrder(original: Game, input: OrderInput): Game {
       equity(g)
     )
       throw new Error(
-        "Order rejected: insufficient available margin. Reduce risk or increase leverage.",
+        "Order rejected: insufficient available margin. Reduce order size or increase leverage.",
       );
     g.orders.push(o);
   }

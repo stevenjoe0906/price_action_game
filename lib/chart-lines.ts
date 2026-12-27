@@ -3,6 +3,7 @@ import {
   FEE,
   slip,
   unrealized,
+  orderQuantity,
   type Game,
   type Position,
   type OrderType,
@@ -11,6 +12,7 @@ import {
 import {
   canSubmitDraftProtection,
   estimateOrderExit,
+  hasValidDraftStopLoss,
   orderTypeLabel,
 } from "./order-ticket";
 import { profitLossRatio } from "./trade-ratio";
@@ -21,8 +23,9 @@ export type DraftProtection = {
   side: Side;
   type: OrderType;
   plannedEntry: number;
-  stopLoss: number;
+  stopLoss: number | null;
   riskAmount: number;
+  marginNotional?: number;
 };
 
 export type ChartLine = {
@@ -69,9 +72,10 @@ export function draftChartLines(
     type: OrderType;
     entry: number;
     plannedEntry: number;
-    stopLoss: number;
+    stopLoss: number | null;
     takeProfit: number | null;
     riskAmount: number;
+    marginNotional?: number;
     visible: DraftProtectionVisibility;
   },
   palette: { accent: string; down: string; up: string },
@@ -84,6 +88,7 @@ export function draftChartLines(
     stopLoss,
     takeProfit,
     riskAmount,
+    marginNotional = 0,
     visible,
   } = draft;
   return [
@@ -95,16 +100,13 @@ export function draftChartLines(
       draggable: type !== "market",
       cancelLabel: "Cancel order ticket",
       submitSide: side,
-      submitDisabled: !canSubmitDraftProtection(
-        side,
-        plannedEntry,
-        stopLoss,
-        takeProfit,
-      ),
+      submitDisabled:
+        !canSubmitDraftProtection(side, plannedEntry, stopLoss, takeProfit) ||
+        orderQuantity(plannedEntry, stopLoss, riskAmount, marginNotional) <= 0,
       // Hide a launch handle only once its own line has a drawable price.
       // Clearing a price in the ticket makes it available again.
       draftProtectionHandles: (["tp", "sl"] as const).filter((kind) => {
-        const price = kind === "sl" ? stopLoss : (takeProfit ?? 0);
+        const price = kind === "sl" ? (stopLoss ?? 0) : (takeProfit ?? 0);
         return !visible[kind] || !Number.isFinite(price) || price <= 0;
       }),
       plannedRatio:
@@ -115,10 +117,18 @@ export function draftChartLines(
     ...(["sl", "tp"] as const).map((kind) => ({
       id: `draft-${kind}`,
       title: `ORDER ${kind.toUpperCase()}`,
-      price: kind === "sl" ? stopLoss : (takeProfit ?? 0),
+      price: kind === "sl" ? (stopLoss ?? 0) : (takeProfit ?? 0),
       color: kind === "sl" ? palette.down : palette.up,
       draggable: true,
-      draftProtection: { kind, side, type, plannedEntry, stopLoss, riskAmount },
+      draftProtection: {
+        kind,
+        side,
+        type,
+        plannedEntry,
+        stopLoss,
+        riskAmount,
+        marginNotional,
+      },
       hidden: !visible[kind],
     })),
   ];
@@ -141,11 +151,25 @@ export function estimateDraftProtectionPnl(
   price: number,
   liveStopLoss = draft.kind === "sl" ? price : draft.stopLoss,
 ): number | null {
-  const { side, type, plannedEntry, riskAmount, kind } = draft;
-  const distance = (plannedEntry - liveStopLoss) * (side === "long" ? 1 : -1);
-  if (!Number.isFinite(distance) || liveStopLoss <= 0 || distance <= 0)
+  const {
+    side,
+    type,
+    plannedEntry,
+    riskAmount,
+    marginNotional = 0,
+    kind,
+  } = draft;
+  if (
+    liveStopLoss !== null &&
+    !hasValidDraftStopLoss(side, plannedEntry, liveStopLoss)
+  )
     return null;
-  const qty = riskAmount / distance;
+  const qty = orderQuantity(
+    plannedEntry,
+    liveStopLoss,
+    riskAmount,
+    marginNotional,
+  );
   return (
     estimateOrderExit(side, type, plannedEntry, kind, price, qty)?.pnl ?? null
   );
@@ -256,7 +280,7 @@ export function workingChartLines(
     const qty = p.qty.toFixed(3);
     lines.push({
       id: "position-entry",
-      title: `AVG ${p.side.toUpperCase()} ${qty}`,
+      title: `POSITION ${p.side.toUpperCase()} ${qty}`,
       price: p.entry,
       color: palette.neutral,
       unrealizedPnl: unrealized(game),
@@ -297,12 +321,13 @@ export function workingChartLines(
         price: order.limit!,
         color: palette.accent,
       });
-    lines.push({
-      id: `order-${order.id}-sl`,
-      title: `${prefix} SL ${qty}`,
-      price: order.sl,
-      color: palette.down,
-    });
+    if (order.sl !== null)
+      lines.push({
+        id: `order-${order.id}-sl`,
+        title: `${prefix} SL ${qty}`,
+        price: order.sl,
+        color: palette.down,
+      });
     if (order.tp !== null)
       lines.push({
         id: `order-${order.id}-tp`,
