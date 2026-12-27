@@ -152,3 +152,57 @@ test("trend-based extension projects equal bullish and bearish legs from C and t
     [220, 260],
   );
 });
+
+test("Gann Box levels divide the signed price swing into four equal intervals", async () => {
+  const { gannBoxLevels, GANN_BOX_LEVELS } = await import("../lib/drawings");
+  const a = { logical: 10, price: 120 };
+  const b = { logical: 25, price: 100 };
+  assert.deepEqual(GANN_BOX_LEVELS, [0, 0.25, 0.5, 0.75, 1]);
+  assert.deepEqual(
+    gannBoxLevels(a, b).map((level) => level.price),
+    [120, 115, 110, 105, 100],
+  );
+  assert.deepEqual(
+    gannBoxLevels(b, a).map((level) => level.price),
+    [100, 105, 110, 115, 120],
+  );
+  assert.deepEqual(
+    gannBoxLevels(a, { ...b, logical: -5 }),
+    gannBoxLevels(a, b),
+  );
+  const box: Drawing = { ...drawing, kind: "gann-box", from: a, to: b };
+  const moved = moveDrawing(box, a, { logical: 15, price: 125 });
+  assert.deepEqual(
+    gannBoxLevels(moved.from, moved.to).map((level) => level.price),
+    [125, 120, 115, 110, 105],
+  );
+  assert.deepEqual(
+    gannBoxLevels({ ...a, price: 60 }, { ...b, price: 50 }).map(
+      (level) => level.price,
+    ),
+    [60, 57.5, 55, 52.5, 50],
+  );
+});
+
+test("each Gann Box corner can resize independently while the diagonal opposite corner is fixed", async () => {
+  const { GANN_BOX_HANDLES, drawingHandlePoint, resizeDrawingHandle } =
+    await import("../lib/drawings");
+  const box: Drawing = {
+    ...drawing,
+    kind: "gann-box",
+    from: { logical: 10, price: 110 },
+    to: { logical: 20, price: 90 },
+  };
+  const opposite = ["to", "from", "to-x-from-y", "from-x-to-y"] as const;
+  const target = { logical: 32, price: 80 };
+  for (const [i, handle] of GANN_BOX_HANDLES.entries()) {
+    const resized = resizeDrawingHandle(box, handle, target);
+    assert.deepEqual(drawingHandlePoint(resized, handle), target);
+    assert.deepEqual(
+      drawingHandlePoint(resized, opposite[i]),
+      drawingHandlePoint(box, opposite[i]),
+    );
+  }
+  assert.deepEqual(box.from, { logical: 10, price: 110 });
+  assert.deepEqual(box.to, { logical: 20, price: 90 });
+});

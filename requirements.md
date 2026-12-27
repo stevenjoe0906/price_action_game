@@ -39,7 +39,7 @@ This specification incorporates the decisions agreed on October 20, 2026. The im
 
 ## Drawing toolbar
 
-- Provide a free custom toolbar on the chart: select, trendline, ray, horizontal/vertical lines, rectangle, filled rectangle, Fibonacci retracement, trend-based Fibonacci extension, text annotations, up/down arrow markers, and a percentage/price-change ruler.
+- Provide a free custom toolbar on the chart: select, trendline, ray, horizontal/vertical lines, rectangle, filled rectangle, Fibonacci retracement, trend-based Fibonacci extension, Gann Box, text annotations, up/down arrow markers, and a percentage/price-change ruler.
 - Use click/tap placement for every anchor, with live cursor preview between clicks; releasing a drag must never complete new drawings. Single-anchor tools use one click, two-anchor tools two clicks, and trend-based extension three clicks. Preserve dragging for existing drawing movement and endpoint editing.
 - Hold Shift while drawing a trendline or editing its endpoints to constrain it horizontally or vertically relative to the opposite anchor. Choose the closer axis in screen pixels. Support click-to-place anchors and endpoint dragging, preview updates on Shift press/release without pointer movement, and exact final coordinates. Axis constraints take priority over magnet attraction; whole-object moves preserve geometry.
 - Include a separate filled rectangle with a translucent amber default background, no border, and editable colors; retain the outlined rectangle.
@@ -108,6 +108,7 @@ This specification incorporates the decisions agreed on October 20, 2026. The im
 - Add an Indicators control with EMA 20 enabled by default and a show/hide checkbox. Calculate from revealed closes only, update incrementally during replay, and rebuild on chart changes. No TradingView.com indicator catalog or Pine integration is required.
 - Add independent MACD (12, 26, 9) and Wilder RSI (14) checkboxes, initially hidden. Use separate resizable panes on the shared time axis; MACD includes signal and histogram, RSI uses 30/50/70 guides and a 0–100 scale. Calculate only from revealed closes.
 - Fibonacci retracement uses two anchors, supports both swing directions, and displays 0/50/100/150/200% levels extending right within the price pane. Reuse drawing move/resize/color/hide/delete/undo/redo/cancellation controls. Reveal actual level prices only after the chart or game ends.
+- Gann Box uses two opposite anchors and bounded horizontal price levels at 0/25/50/75/100% from the first to the second anchor, with compact percentage labels when space permits. All four corners resize the box; dragging a level moves it. Reuse existing drawing interactions, magnet and history.
 
 ## Issue #9 interface refinements
 
