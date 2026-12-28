@@ -60,10 +60,25 @@ type Props = {
 type Tool = "cursor" | DrawingKind;
 const TOUCH_SWIPE_DISTANCE = 8;
 const TOUCH_MENU_GUARD_MS = 1000;
+const TEXT_DOUBLE_TAP_MS = 500;
 const isAxisLine = (kind: Tool | undefined): kind is "trend" | "ray" =>
   kind === "trend" || kind === "ray";
 const singleAnchor = (kind: Tool) =>
   ["horizontal", "vertical", "text", "arrow-up", "arrow-down"].includes(kind);
+const defaultDrawingColor = (kind: DrawingKind): DrawingColor => {
+  switch (kind) {
+    case "text":
+      return "black";
+    case "arrow-up":
+      return "green";
+    case "arrow-down":
+      return "red";
+    case "highlight-rectangle":
+      return "amber";
+    default:
+      return "blue";
+  }
+};
 
 function placementPreview(drawing: Drawing, p: DrawingPoint): Drawing {
   if (singleAnchor(drawing.kind)) return { ...drawing, from: p, to: p };
@@ -174,7 +189,13 @@ export default function ChartDrawings({
   };
   const [snapTarget, setSnapTarget] = useState<DrawingPoint | null>(null);
   const [hidden, setHidden] = useState(false);
-  const [color, setColor] = useState<DrawingColor>("blue");
+  const [toolColors, setToolColors] = useState<
+    Partial<Record<DrawingKind, DrawingColor>>
+  >({});
+  const colorFor = (kind: DrawingKind) =>
+    toolColors[kind] ?? defaultDrawingColor(kind);
+  const rememberColor = (kind: DrawingKind, value: DrawingColor) =>
+    setToolColors((current) => ({ ...current, [kind]: value }));
   const [draft, setDraft] = useState<Drawing | null>(null);
   const [textEditor, setTextEditor] = useState<{
     drawing: Drawing;
@@ -190,6 +211,14 @@ export default function ChartDrawings({
     pointer: number;
     touch: boolean;
     placement?: "first" | "next";
+    textTap?: { startedAt: number; moved: boolean };
+  } | null>(null);
+  const lastTextTap = useRef<{
+    id: string;
+    x: number;
+    y: number;
+    time: number;
+    pointerType: string;
   } | null>(null);
   const touchMenuUntil = useRef(0);
   const [magnifier, setMagnifier] = useState<{
@@ -302,6 +331,7 @@ export default function ChartDrawings({
     return constrained;
   };
   const cancel = () => {
+    lastTextTap.current = null;
     lastPointer.current = null;
     releasePointer();
     setSnapTarget(null);
@@ -334,7 +364,12 @@ export default function ChartDrawings({
   useEffect(() => {
     const surface = svg.current?.parentElement;
     if (!surface) return;
-    const resetGuard = () => {
+    const resetGuard = (event: PointerEvent) => {
+      if (
+        !(event.target instanceof Element) ||
+        !event.target.closest('.drawing-shape[data-kind="text"]')
+      )
+        lastTextTap.current = null;
       // A fresh gesture (e.g. a deliberate long press on empty chart space)
       // must not inherit suppression from the previous drawing gesture.
       if (!down.current) touchMenuUntil.current = 0;
@@ -396,10 +431,6 @@ export default function ChartDrawings({
   const choose = (value: Tool) => {
     cancel();
     setTool(value);
-    if (value === "arrow-up") setColor("green");
-    else if (value === "arrow-down") setColor("red");
-    else if (value === "text") setColor("black");
-    else if (value === "highlight-rectangle") setColor("amber");
     setHidden(false);
     if (value !== "cursor") {
       setSelected(null);
@@ -508,7 +539,7 @@ export default function ChartDrawings({
             kind: tool,
             from: p,
             to: p,
-            color,
+            color: colorFor(tool),
           };
       down.current = {
         x: event.clientX,
@@ -537,7 +568,7 @@ export default function ChartDrawings({
       kind: tool,
       from: p,
       to: p,
-      color,
+      color: colorFor(tool),
     };
     if (tool === "text") {
       setTextEditor({ drawing, isNew: true, value: "" });
@@ -622,7 +653,16 @@ export default function ChartDrawings({
     if (tool === "cursor" && !edit) return;
     if (event.pointerType === "touch" && !down.current) return;
     if (down.current && event.pointerId !== down.current.pointer) return;
-    if (down.current) event.preventDefault();
+    if (down.current) {
+      event.preventDefault();
+      const gesture = down.current;
+      if (
+        gesture.textTap &&
+        Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y) >=
+          (gesture.touch ? TOUCH_SWIPE_DISTANCE : 4)
+      )
+        gesture.textTap.moved = true;
+    }
     rememberPointer(event);
     updatePreview(event);
   };
@@ -652,7 +692,8 @@ export default function ChartDrawings({
       event.clientX - gesture.x,
       event.clientY - gesture.y,
     );
-    const moved = distance >= 4;
+    const moved =
+      distance >= (gesture.touch && gesture.textTap ? TOUCH_SWIPE_DISTANCE : 4);
     releasePointer();
     down.current = null;
     setDragging(false);
@@ -661,6 +702,36 @@ export default function ChartDrawings({
       const result = p ? editAt(edit, p, event) : edit.preview;
       if (moved && validAnchors(result))
         dispatch({ type: "update", drawing: result });
+      // Pointer capture sends pointerup/click to the overlay SVG instead of the
+      // annotation. Detect two completed stationary taps on the same text
+      // object rather than relying on a native dblclick on its SVG group.
+      const tap = gesture.textTap;
+      const previous = lastTextTap.current;
+      lastTextTap.current = null;
+      if (
+        tap &&
+        !tap.moved &&
+        !moved &&
+        event.timeStamp - tap.startedAt <= TEXT_DOUBLE_TAP_MS
+      ) {
+        if (
+          previous?.id === edit.original.id &&
+          previous.pointerType === event.pointerType &&
+          event.timeStamp - previous.time <= TEXT_DOUBLE_TAP_MS &&
+          Math.hypot(event.clientX - previous.x, event.clientY - previous.y) <=
+            (gesture.touch ? 24 : 12)
+        ) {
+          openText(edit.original);
+          return;
+        }
+        lastTextTap.current = {
+          id: edit.original.id,
+          x: event.clientX,
+          y: event.clientY,
+          time: event.timeStamp,
+          pointerType: event.pointerType,
+        };
+      }
       setEdit(null);
       lastPointer.current = null;
       setSnapTarget(null);
@@ -745,31 +816,66 @@ export default function ChartDrawings({
       y: event.clientY,
       pointer: event.pointerId,
       touch: event.pointerType === "touch",
+      textTap:
+        drawing.kind === "text"
+          ? { startedAt: event.timeStamp, moved: false }
+          : undefined,
     };
     setDragging(true);
     setSelected(drawing.id);
-    setColor(drawing.color);
     setEdit({ original: drawing, start: p, preview: drawing, handle });
     showMagnifier(event, magnifierEditPoint(drawing, drawing, handle, p, p));
   };
   const openText = (drawing: Drawing) => {
     cancel();
     setSelected(drawing.id);
-    setColor(drawing.color);
     setTextEditor({ drawing, isNew: false, value: drawing.text ?? "" });
     onInteract();
   };
   const saveText = () => {
     if (!textEditor || !textEditor.value.trim()) return;
     const drawing = { ...textEditor.drawing, text: textEditor.value.trim() };
-    dispatch({ type: textEditor.isNew ? "add" : "update", drawing });
+    const original = history.present.find((d) => d.id === drawing.id);
+    if (
+      textEditor.isNew ||
+      (original &&
+        (original.text !== drawing.text || original.color !== drawing.color))
+    )
+      dispatch({ type: textEditor.isNew ? "add" : "update", drawing });
+    // Editing the wording of an older note must not change the Text tool's
+    // preference. Remember a color chosen in the editor only when saved.
+    if (textEditor.isNew || (original && original.color !== drawing.color))
+      rememberColor(drawing.kind, drawing.color);
     setSelected(drawing.id);
     setTextEditor(null);
     setTool("cursor");
   };
-  const selectedText = history.present.find(
-    (d) => d.id === selected && d.kind === "text",
-  );
+  const selectedDrawing = history.present.find((d) => d.id === selected);
+  const selectedText =
+    selectedDrawing?.kind === "text" ? selectedDrawing : null;
+  const activeColor =
+    textEditor?.drawing.color ??
+    (tool !== "cursor"
+      ? (draft?.color ?? colorFor(tool))
+      : (selectedDrawing?.color ?? null));
+  const changeColor = (value: DrawingColor) => {
+    if (textEditor) {
+      setTextEditor({
+        ...textEditor,
+        drawing: { ...textEditor.drawing, color: value },
+      });
+    } else if (tool !== "cursor") {
+      rememberColor(tool, value);
+      if (draft) setDraft({ ...draft, color: value });
+    } else if (selectedDrawing) {
+      rememberColor(selectedDrawing.kind, value);
+      if (selectedDrawing.color !== value)
+        dispatch({
+          type: "update",
+          drawing: { ...selectedDrawing, color: value },
+        });
+    }
+  };
   const editorPoint = textEditor && screen(textEditor.drawing.from);
   const all = [
     ...history.present.map((d) =>
@@ -836,18 +942,11 @@ export default function ChartDrawings({
         className={`drawing-shape ${active ? "selected" : ""}`}
         data-kind={drawing.kind}
         onPointerDown={(event) => beginEdit(event, drawing, "move")}
-        onDoubleClick={
-          drawing.kind === "text"
-            ? (event) => {
-                event.stopPropagation();
-                openText(drawing);
-              }
-            : undefined
-        }
         style={{ color: stroke }}
       >
         {drawing.kind === "text" ? (
           <g transform={`translate(${a.x}, ${a.y})`}>
+            <title>Double-click or double-tap to edit text</title>
             <ChartTextAnnotation
               text={drawing.text ?? ""}
               color={stroke}
@@ -1248,24 +1347,10 @@ export default function ChartDrawings({
               key={value}
               aria-label={`${value} drawing color`}
               title={`${value} drawing color`}
-              aria-pressed={color === value}
+              aria-pressed={activeColor === value}
+              disabled={activeColor === null}
               style={{ background: `var(--drawing-${value})` }}
-              onClick={() => {
-                setColor(value);
-                if (textEditor) {
-                  setTextEditor({
-                    ...textEditor,
-                    drawing: { ...textEditor.drawing, color: value },
-                  });
-                  return;
-                }
-                const drawing = history.present.find((d) => d.id === selected);
-                if (drawing)
-                  dispatch({
-                    type: "update",
-                    drawing: { ...drawing, color: value },
-                  });
-              }}
+              onClick={() => changeColor(value)}
             />
           ))}
         </div>

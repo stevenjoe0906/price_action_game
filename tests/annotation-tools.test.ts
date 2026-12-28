@@ -121,6 +121,8 @@ async function setup(stored?: string) {
     x: number,
     y: number,
     id = 1,
+    pointerType = "mouse",
+    timeStamp?: number,
   ) => {
     const event = new dom.window.MouseEvent(type, {
       bubbles: true,
@@ -129,7 +131,11 @@ async function setup(stored?: string) {
       clientY: y,
       button: 0,
     });
-    Object.defineProperty(event, "pointerId", { value: id });
+    Object.defineProperties(event, {
+      pointerId: { value: id },
+      pointerType: { value: pointerType },
+      ...(timeStamp === undefined ? {} : { timeStamp: { value: timeStamp } }),
+    });
     act(() => target.dispatchEvent(event));
   };
   const typeText = (text: string) =>
@@ -228,6 +234,199 @@ test("text annotations place, edit safely, move, recolor, cancel, and undo as ch
     assert.equal(ui.host.querySelectorAll('[data-kind="text"]').length, 1);
     assert.equal(ui.host.querySelector("textarea"), null);
     assert.equal(ui.locked(), false);
+  } finally {
+    ui.close();
+  }
+});
+
+test("double-click and double-tap edit existing text through the captured pointer sequence", async () => {
+  const ui = await setup();
+  try {
+    ui.click("Text");
+    ui.pointer(ui.svg, "pointerdown", 100, 100);
+    ui.typeText("Breakout");
+    ui.click("Save text");
+    const text = () => ui.host.querySelector('[data-kind="text"]')!;
+    const editor = () => ui.host.querySelector<HTMLTextAreaElement>("textarea");
+    const anchor = () => text().querySelector("g")!.getAttribute("transform");
+    const tap = (time: number, pointerType = "mouse", x = 130, y = 110) => {
+      ui.pointer(
+        text().querySelector("rect")!,
+        "pointerdown",
+        x,
+        y,
+        1,
+        pointerType,
+        time,
+      );
+      // In a browser the SVG has capture, so the up target is the overlay and
+      // a native dblclick on the annotation is not guaranteed to occur.
+      ui.pointer(ui.svg, "pointerup", x, y, 1, pointerType, time + 20);
+    };
+    tap(100);
+    assert.equal(editor(), null, "single click selects, but does not edit");
+    tap(300);
+    assert.equal(editor()?.value, "Breakout");
+    ui.typeText("Reversal\nSecond entry");
+    ui.click("Save text");
+    assert.equal(text().querySelector("tspan")!.textContent, "Reversal");
+    assert.equal(anchor(), "translate(100, 100)");
+    assert.equal(ui.host.querySelectorAll('[data-kind="text"]').length, 1);
+    assert.equal(ui.locked(), false);
+
+    tap(1000, "touch");
+    assert.equal(editor(), null);
+    tap(1200, "touch", 135, 113);
+    assert.equal(editor()?.value, "Reversal\nSecond entry");
+    ui.typeText("Canceled");
+    ui.click("Cancel text");
+    assert.equal(text().querySelector("tspan")!.textContent, "Reversal");
+    tap(2000);
+    tap(3000);
+    assert.equal(
+      editor(),
+      null,
+      "slow consecutive clicks do not open the editor",
+    );
+    ui.pointer(text(), "pointerdown", 130, 110, 1, "mouse", 3100);
+    ui.pointer(ui.svg, "pointermove", 150, 140, 1, "mouse", 3150);
+    ui.pointer(ui.svg, "pointerup", 150, 140, 1, "mouse", 3200);
+    assert.equal(
+      editor(),
+      null,
+      "a drag must not be interpreted as a double-click",
+    );
+    assert.equal(anchor(), "translate(120, 130)");
+    tap(3300, "mouse", 150, 140);
+    assert.equal(editor(), null, "a preceding drag must not count as a click");
+    tap(3500, "mouse", 150, 140);
+    assert.equal(editor()?.value, "Reversal\nSecond entry");
+    ui.click("Save text");
+    ui.click("Undo drawing");
+    assert.equal(
+      anchor(),
+      "translate(100, 100)",
+      "unchanged save adds no history entry",
+    );
+    assert.equal(text().querySelector("tspan")!.textContent, "Reversal");
+  } finally {
+    ui.close();
+  }
+});
+
+test("drawing tools have independent defaults and remember only their own explicitly chosen colors", async () => {
+  const ui = await setup();
+  try {
+    const palette = (color: string) => ui.button(`${color} drawing color`);
+    const active = (color: string) =>
+      assert.equal(palette(color).getAttribute("aria-pressed"), "true");
+    const drawnColor = (shape: Element, color: string) =>
+      assert.ok(shape.getAttribute("style")?.includes(`--drawing-${color}`));
+    const clickAnchor = (x: number, y: number, touch = false) => {
+      ui.pointer(ui.svg, "pointerdown", x, y, 1, touch ? "touch" : "mouse");
+      ui.pointer(ui.svg, "pointerup", x, y, 1, touch ? "touch" : "mouse");
+    };
+    const selected = (kind: string) => {
+      const shape = ui.host.querySelector(
+        `.drawing-shape.selected[data-kind="${kind}"]`,
+      );
+      assert.ok(shape, kind);
+      return shape;
+    };
+    const place = (name: string, kind: string, color: string, anchors = 2) => {
+      ui.click(name);
+      active(color);
+      clickAnchor(100, 100);
+      if (kind === "text") {
+        ui.typeText("Chart note");
+        ui.click("Save text");
+      } else {
+        if (anchors > 1) clickAnchor(220, 180);
+        if (anchors > 2) clickAnchor(170, 140);
+      }
+      const shape = selected(kind);
+      drawnColor(shape, color);
+      return shape;
+    };
+
+    const blueTrendline = place("Trendline", "trend", "blue");
+    const blackText = place("Text", "text", "black", 1);
+    place("Trendline", "trend", "blue");
+    for (const [name, kind, color, anchors] of [
+      ["Ray", "ray", "blue", 2],
+      ["Rectangle", "rectangle", "blue", 2],
+      ["Filled rectangle", "highlight-rectangle", "amber", 2],
+      ["Horizontal line", "horizontal", "blue", 1],
+      ["Vertical line", "vertical", "blue", 1],
+      ["Fibonacci retracement", "fib", "blue", 2],
+      ["Trend-Based Fib Extension", "fib-extension", "blue", 3],
+      ["Gann Box", "gann-box", "blue", 2],
+      ["Price range / percentage ruler", "measure", "blue", 2],
+      ["Arrow Up", "arrow-up", "green", 1],
+      ["Arrow Down", "arrow-down", "red", 1],
+    ] as const)
+      place(name, kind, color, anchors);
+
+    ui.click("Trendline");
+    ui.click("red drawing color");
+    clickAnchor(100, 120);
+    clickAnchor(230, 200);
+    drawnColor(selected("trend"), "red");
+    ui.click("Ray");
+    active("blue");
+    clickAnchor(100, 160);
+    ui.click("green drawing color");
+    drawnColor(selected("ray"), "green"); // update the in-progress draft
+    clickAnchor(240, 200);
+    drawnColor(selected("ray"), "green");
+    place("Trendline", "trend", "red");
+    place("Ray", "ray", "green");
+    place("Rectangle", "rectangle", "blue");
+
+    // Selecting an older blue line shows its color but does not change the
+    // last explicit preference for new trendlines.
+    ui.pointer(blueTrendline, "pointerdown", 160, 140);
+    ui.pointer(ui.svg, "pointerup", 160, 140);
+    active("blue");
+    place("Trendline", "trend", "red");
+    ui.pointer(blueTrendline, "pointerdown", 160, 140);
+    ui.pointer(ui.svg, "pointerup", 160, 140);
+    ui.click("amber drawing color");
+    drawnColor(blueTrendline, "amber");
+    place("Trendline", "trend", "amber");
+    place("Ray", "ray", "green");
+
+    // A canceled color edit must not change either the drawing or its tool.
+    ui.pointer(blackText, "pointerdown", 130, 110);
+    ui.pointer(ui.svg, "pointerup", 130, 110);
+    ui.click("Edit text");
+    ui.click("green drawing color");
+    ui.click("Cancel text");
+    drawnColor(blackText, "black");
+    ui.click("Text");
+    active("black");
+    clickAnchor(300, 150);
+    ui.typeText("Custom note");
+    ui.click("accent drawing color");
+    ui.click("Save text");
+    drawnColor(selected("text"), "accent");
+    ui.pointer(blackText, "pointerdown", 130, 110, 1, "mouse", 3000);
+    ui.pointer(ui.svg, "pointerup", 130, 110, 1, "mouse", 3020);
+    ui.click("Edit text");
+    ui.typeText("Changed wording");
+    ui.click("Save text");
+    drawnColor(blackText, "black");
+    place("Text", "text", "accent", 1);
+    place("Horizontal line", "horizontal", "blue", 1);
+
+    ui.click("Arrow Up");
+    active("green");
+    ui.click("amber drawing color");
+    clickAnchor(250, 200, true);
+    drawnColor(selected("arrow-up"), "amber");
+    place("Arrow Down", "arrow-down", "red", 1);
+    place("Arrow Up", "arrow-up", "amber", 1);
+    place("Filled rectangle", "highlight-rectangle", "amber");
   } finally {
     ui.close();
   }
