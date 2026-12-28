@@ -69,10 +69,21 @@ test("Challenge settings synchronize both units, lock active rules, stop replay 
   const dialog = () => doc.querySelector<HTMLElement>('[role="dialog"]')!;
   const click = async (label: string, scope: ParentNode = doc) =>
     act(async () => button(label, scope).click());
-  const openSettings = async () =>
-    act(async () =>
+  const openSettings = async () => {
+    await act(async () =>
       doc.querySelector<HTMLButtonElement>('[aria-label="Settings"]')!.click(),
     );
+    assert.equal(doc.querySelectorAll(".settings-category[open]").length, 0);
+    for (const category of ["trade", "mode"]) {
+      await act(async () =>
+        doc
+          .querySelector<HTMLElement>(
+            `.settings-category[data-category="${category}"] > summary`,
+          )!
+          .click(),
+      );
+    }
+  };
   const closeDialog = async () =>
     act(async () =>
       dialog()
@@ -115,7 +126,10 @@ test("Challenge settings synchronize both units, lock active rules, stop replay 
     const modeSettings = dialog().querySelector(
       '[aria-labelledby="challenge-settings-title"]',
     )!;
-    assert.equal(modeSettings.parentElement, dialog());
+    assert.equal(
+      modeSettings.closest(".settings-category")?.getAttribute("data-category"),
+      "mode",
+    );
     assert.equal(dialog().querySelector(".mode-picker"), null);
     assert.ok(
       dialog().querySelector(

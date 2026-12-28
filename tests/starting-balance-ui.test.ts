@@ -51,10 +51,21 @@ test("saved balance changes affect new games and restarts without changing curre
     return b;
   };
   const click = async (label: string) => act(async () => button(label).click());
-  const open = async () =>
-    act(async () =>
+  const open = async () => {
+    await act(async () =>
       doc.querySelector<HTMLButtonElement>('[aria-label="Settings"]')!.click(),
     );
+    assert.equal(doc.querySelectorAll(".settings-category[open]").length, 0);
+    for (const category of ["trade", "mode"]) {
+      await act(async () =>
+        doc
+          .querySelector<HTMLElement>(
+            `.settings-category[data-category="${category}"] > summary`,
+          )!
+          .click(),
+      );
+    }
+  };
   const close = async () =>
     act(async () =>
       doc

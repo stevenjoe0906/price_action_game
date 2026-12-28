@@ -223,6 +223,30 @@ function Icon({ name, size = 18 }: { name: string; size?: number }) {
     </svg>
   );
 }
+function SettingsCategory({
+  title,
+  invalid = false,
+  children,
+}: {
+  title: "Trade" | "Chart" | "Mode" | "Appearance";
+  invalid?: boolean;
+  children: ReactNode;
+}) {
+  // Native details supplies the disclosure keyboard behavior; unmounting the
+  // Settings dialog resets every section to collapsed without changing drafts.
+  return (
+    <details className="settings-category" data-category={title.toLowerCase()}>
+      <summary>
+        <span>{title}</span>
+        {invalid && (
+          <span className="settings-category-error">Check settings</span>
+        )}
+      </summary>
+      <div className="settings-category-content">{children}</div>
+    </details>
+  );
+}
+
 function Modal({
   title,
   subtitle,
@@ -247,10 +271,28 @@ function Modal({
     const key = (e: KeyboardEvent) => {
       if (e.key === "Escape") closeRef.current();
       if (e.key === "Tab") {
-        const list = ref.current?.querySelectorAll<HTMLElement>(
-          'button, input, select, [tabindex="0"]',
-        );
-        if (!list?.length) return;
+        const list = Array.from(
+          ref.current?.querySelectorAll<HTMLElement>(
+            'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary, a[href], [tabindex="0"]',
+          ) ?? [],
+        ).filter((element) => {
+          // A closed details exposes its summary, not the controls inside it.
+          for (
+            let parent = element.parentElement;
+            parent && parent !== ref.current;
+            parent = parent.parentElement
+          ) {
+            if (
+              parent.hidden ||
+              (parent.tagName === "DETAILS" &&
+                !parent.hasAttribute("open") &&
+                element !== parent.firstElementChild)
+            )
+              return false;
+          }
+          return !element.hidden && element.getAttribute("tabindex") !== "-1";
+        });
+        if (!list.length) return;
         const first = list[0],
           last = list[list.length - 1];
         if (
@@ -390,11 +432,14 @@ export default function TradingGame() {
   );
   const draftTradeLimitValid = validTradeLimit(Number(draftTradeLimit));
   const draftAssetsValid = validMarketSelection(draft.enabledMarkets);
+  const draftRiskValid =
+    Number.isFinite(draft.risk) && draft.risk > 0 && draft.risk <= 100;
   const draftSettingsValid =
     draftBalanceValid &&
     draftTradeLimitValid &&
     draftChallengeValid &&
-    draftAssetsValid;
+    draftAssetsValid &&
+    draftRiskValid;
   const summarySaved = useRef(false);
   const hold = useRef<ReturnType<typeof createReplayTimer> | null>(null);
   const speedRef = useRef(speed);
@@ -2208,245 +2253,261 @@ export default function TradingGame() {
           }
           close={() => setModal(null)}
         >
-          <label className="field-label" htmlFor="starting-balance">
-            Starting balance <span>USDT · Next game</span>
-            <input
-              id="starting-balance"
-              type="number"
-              inputMode="numeric"
-              min={MIN_STARTING_BALANCE}
-              max={MAX_STARTING_BALANCE}
-              step="1"
-              value={draftStartingBalance}
-              onInput={(event) =>
-                setDraftStartingBalance(event.currentTarget.value)
-              }
-              aria-invalid={!draftBalanceValid}
-              aria-describedby="starting-balance-help"
-            />
-          </label>
-          <p id="starting-balance-help" className="input-help">
-            {draftBalanceValid
-              ? "Whole numbers from 10 to 100,000 USDT. Changes apply to your next game, including a restart; your current game keeps its original balance."
-              : "Enter a whole number from 10 to 100,000 USDT."}
-          </p>
-          <label className="field-label">
-            Risk per trade <span>% of account balance</span>
-            <input
-              type="number"
-              min="0.01"
-              max="100"
-              step="0.1"
-              value={draft.risk}
-              onChange={(e) =>
-                setDraft((d) => ({ ...d, risk: +e.target.value }))
-              }
-            />
-          </label>
-          <p className="input-help">
-            Position size = balance × risk % ÷ stop distance. Fees and slippage
-            are additional.
-          </p>
-          <label className="field-label">
-            Candle interval <span>Applies on the next chart</span>
-            <select
-              value={draft.interval}
-              onChange={(e) =>
-                setDraft((d) => ({
-                  ...d,
-                  interval: e.target.value as Interval,
-                }))
-              }
-            >
-              {INTERVALS.map((i) => (
-                <option key={i} value={i}>
-                  {
-                    {
-                      "5m": "5 minutes",
-                      "15m": "15 minutes",
-                      "30m": "30 minutes",
-                      "1h": "1 hour",
-                      "4h": "4 hours",
-                      "1d": "1 day",
-                    }[i]
-                  }
-                </option>
-              ))}
-            </select>
-          </label>
-          <fieldset
-            className="asset-settings"
-            aria-invalid={!draftAssetsValid}
-            aria-describedby="asset-settings-help"
+          <SettingsCategory
+            title="Trade"
+            invalid={!draftBalanceValid || !draftRiskValid}
           >
-            <legend className="field-label">
-              Assets <span>Applies on the next chart</span>
-            </legend>
-            <div className="asset-options">
-              {MARKET_SYMBOLS.map((symbol) => (
-                <label key={symbol} className="asset-option">
-                  <input
-                    type="checkbox"
-                    name="enabled-markets"
-                    value={symbol}
-                    checked={draft.enabledMarkets.includes(symbol)}
-                    onChange={(event) => {
-                      const checked = event.currentTarget.checked;
-                      setDraft((current) => ({
-                        ...current,
-                        enabledMarkets: MARKET_SYMBOLS.filter((market) =>
-                          market === symbol
-                            ? checked
-                            : current.enabledMarkets.includes(market),
-                        ),
-                      }));
-                    }}
-                  />
-                  {symbol}
-                </label>
-              ))}
-            </div>
-            <p id="asset-settings-help" className="input-help" role="status">
-              {draftAssetsValid
-                ? "New charts are randomly selected from enabled assets with sufficient history."
-                : "Select at least one asset."}
-            </p>
-          </fieldset>
-          <label className="field-label">
-            Order fill sound <span>Entry and exit executions</span>
-            <select
-              value={draft.fillSound ? "on" : "off"}
-              onChange={(event) =>
-                setDraft((d) => ({
-                  ...d,
-                  fillSound: event.target.value === "on",
-                }))
-              }
-            >
-              <option value="on">On</option>
-              <option value="off">Off</option>
-            </select>
-          </label>
-          <label className="field-label">
-            Appearance <span>Chart and interface</span>
-            <select
-              value={draft.theme}
-              onChange={(event) =>
-                setDraft((d) => ({ ...d, theme: event.target.value as Theme }))
-              }
-            >
-              <option value="dark">Dark mode</option>
-              <option value="light">Light mode</option>
-            </select>
-          </label>
-          <label className="field-label">
-            Display size <span>Text, controls, and chart labels</span>
-            <select
-              value={draft.displaySize}
-              onChange={(event) =>
-                setDraft((d) => ({
-                  ...d,
-                  displaySize: event.target.value as DisplaySize,
-                }))
-              }
-            >
-              <option value="half">Half size (-50%)</option>
-              <option value="small">Small (-30%)</option>
-              <option value="compact">Compact (-15%)</option>
-              <option value="comfortable">Comfortable (default)</option>
-              <option value="large">Large (+15%)</option>
-              <option value="extra-large">Extra large (+30%)</option>
-              <option value="huge">Huge (+50%)</option>
-            </select>
-          </label>
-          <section
-            className="mode-settings"
-            aria-labelledby="challenge-settings-title"
-          >
-            <h3 id="challenge-settings-title">Challenge settings</h3>
-            <ChallengeAmountField
-              label="Max drawdown"
-              balance={challengeDraft.startingBalance}
-              percent={draftDD}
-              setPercent={setDraftDD}
-              thresholdLabel="Failure equity"
-              thresholdValue={
-                validChallenge({
-                  ...challengeDraft,
-                  targetProfitPercent: defaults.challenge.targetProfitPercent,
-                })
-                  ? `$${money(drawdownFloor(challengeDraft))}`
-                  : "—"
-              }
-              thresholdClassName="negative"
-            />
-            <ChallengeAmountField
-              label="Target profit"
-              balance={challengeDraft.startingBalance}
-              percent={draftTarget}
-              setPercent={setDraftTarget}
-              thresholdLabel="Target balance"
-              thresholdValue={
-                validChallenge({
-                  ...challengeDraft,
-                  maxDrawdownPercent: defaults.challenge.maxDrawdownPercent,
-                })
-                  ? `$${money(profitTarget(challengeDraft))}`
-                  : "—"
-              }
-              thresholdClassName="positive"
-            />
-            {!draftChallengeValid && (
-              <p className="input-help" role="status">
-                Drawdown must be greater than 0 and at most 100%; profit target
-                must be greater than 0.
-              </p>
-            )}
-            <p className="input-help">
-              Static drawdown uses live replay equity. Profit target uses
-              realized balance after fees. Balance changes preserve percentages.
-            </p>
-          </section>
-          <section
-            className="mode-settings"
-            aria-labelledby="classic-settings-title"
-          >
-            <h3 id="classic-settings-title">Classic settings</h3>
-            <label className="field-label" htmlFor="trade-count">
-              Trade count <span>Completed trades · Next game</span>
+            <label className="field-label" htmlFor="starting-balance">
+              Starting balance <span>USDT · Next game</span>
               <input
-                id="trade-count"
+                id="starting-balance"
                 type="number"
                 inputMode="numeric"
-                min={MIN_TRADE_LIMIT}
-                max={MAX_TRADE_LIMIT}
+                min={MIN_STARTING_BALANCE}
+                max={MAX_STARTING_BALANCE}
                 step="1"
-                value={draftTradeLimit}
+                value={draftStartingBalance}
                 onInput={(event) =>
-                  setDraftTradeLimit(event.currentTarget.value)
+                  setDraftStartingBalance(event.currentTarget.value)
                 }
-                aria-invalid={!draftTradeLimitValid}
-                aria-describedby="trade-count-help"
+                aria-invalid={!draftBalanceValid}
+                aria-describedby="starting-balance-help"
               />
             </label>
-            <p id="trade-count-help" className="input-help">
-              {draftTradeLimitValid
-                ? "5–100 completed position cycles. Default: 30."
-                : "Enter a whole number from 5 to 100."}
+            <p id="starting-balance-help" className="input-help">
+              {draftBalanceValid
+                ? "Whole numbers from 10 to 100,000 USDT. Changes apply to your next game, including a restart; your current game keeps its original balance."
+                : "Enter a whole number from 10 to 100,000 USDT."}
             </p>
-          </section>
+            <label className="field-label">
+              Risk per trade <span>% of account balance</span>
+              <input
+                type="number"
+                min="0.01"
+                max="100"
+                step="0.1"
+                value={draft.risk}
+                aria-invalid={!draftRiskValid}
+                aria-describedby="risk-per-trade-help"
+                onChange={(e) =>
+                  setDraft((d) => ({ ...d, risk: +e.target.value }))
+                }
+              />
+            </label>
+            <p id="risk-per-trade-help" className="input-help">
+              {draftRiskValid
+                ? "Position size = balance × risk % ÷ stop distance. Fees and slippage are additional."
+                : "Enter a risk percentage greater than 0 and no more than 100%."}
+            </p>
+            <label className="field-label">
+              Order fill sound <span>Entry and exit executions</span>
+              <select
+                value={draft.fillSound ? "on" : "off"}
+                onChange={(event) =>
+                  setDraft((d) => ({
+                    ...d,
+                    fillSound: event.target.value === "on",
+                  }))
+                }
+              >
+                <option value="on">On</option>
+                <option value="off">Off</option>
+              </select>
+            </label>
+          </SettingsCategory>
+          <SettingsCategory title="Chart" invalid={!draftAssetsValid}>
+            <label className="field-label">
+              Candle interval <span>Applies on the next chart</span>
+              <select
+                value={draft.interval}
+                onChange={(e) =>
+                  setDraft((d) => ({
+                    ...d,
+                    interval: e.target.value as Interval,
+                  }))
+                }
+              >
+                {INTERVALS.map((i) => (
+                  <option key={i} value={i}>
+                    {
+                      {
+                        "5m": "5 minutes",
+                        "15m": "15 minutes",
+                        "30m": "30 minutes",
+                        "1h": "1 hour",
+                        "4h": "4 hours",
+                        "1d": "1 day",
+                      }[i]
+                    }
+                  </option>
+                ))}
+              </select>
+            </label>
+            <fieldset
+              className="asset-settings"
+              aria-invalid={!draftAssetsValid}
+              aria-describedby="asset-settings-help"
+            >
+              <legend className="field-label">
+                Assets <span>Applies on the next chart</span>
+              </legend>
+              <div className="asset-options">
+                {MARKET_SYMBOLS.map((symbol) => (
+                  <label key={symbol} className="asset-option">
+                    <input
+                      type="checkbox"
+                      name="enabled-markets"
+                      value={symbol}
+                      checked={draft.enabledMarkets.includes(symbol)}
+                      onChange={(event) => {
+                        const checked = event.currentTarget.checked;
+                        setDraft((current) => ({
+                          ...current,
+                          enabledMarkets: MARKET_SYMBOLS.filter((market) =>
+                            market === symbol
+                              ? checked
+                              : current.enabledMarkets.includes(market),
+                          ),
+                        }));
+                      }}
+                    />
+                    {symbol}
+                  </label>
+                ))}
+              </div>
+              <p id="asset-settings-help" className="input-help" role="status">
+                {draftAssetsValid
+                  ? "New charts are randomly selected from enabled assets with sufficient history."
+                  : "Select at least one asset."}
+              </p>
+            </fieldset>
+          </SettingsCategory>
+          <SettingsCategory
+            title="Mode"
+            invalid={
+              !draftTradeLimitValid ||
+              (draftBalanceValid && !draftChallengeValid)
+            }
+          >
+            <section
+              className="mode-settings"
+              aria-labelledby="challenge-settings-title"
+            >
+              <h3 id="challenge-settings-title">Challenge</h3>
+              <ChallengeAmountField
+                label="Max drawdown"
+                balance={challengeDraft.startingBalance}
+                percent={draftDD}
+                setPercent={setDraftDD}
+                thresholdLabel="Failure equity"
+                thresholdValue={
+                  validChallenge({
+                    ...challengeDraft,
+                    targetProfitPercent: defaults.challenge.targetProfitPercent,
+                  })
+                    ? `$${money(drawdownFloor(challengeDraft))}`
+                    : "—"
+                }
+                thresholdClassName="negative"
+              />
+              <ChallengeAmountField
+                label="Target profit"
+                balance={challengeDraft.startingBalance}
+                percent={draftTarget}
+                setPercent={setDraftTarget}
+                thresholdLabel="Target balance"
+                thresholdValue={
+                  validChallenge({
+                    ...challengeDraft,
+                    maxDrawdownPercent: defaults.challenge.maxDrawdownPercent,
+                  })
+                    ? `$${money(profitTarget(challengeDraft))}`
+                    : "—"
+                }
+                thresholdClassName="positive"
+              />
+              {!draftChallengeValid && (
+                <p className="input-help" role="status">
+                  Drawdown must be greater than 0 and at most 100%; profit
+                  target must be greater than 0.
+                </p>
+              )}
+              <p className="input-help">
+                Static drawdown uses live replay equity. Profit target uses
+                realized balance after fees. Balance changes preserve
+                percentages.
+              </p>
+            </section>
+            <section
+              className="mode-settings"
+              aria-labelledby="classic-settings-title"
+            >
+              <h3 id="classic-settings-title">Classic</h3>
+              <label className="field-label" htmlFor="trade-count">
+                Trade count <span>Completed trades · Next game</span>
+                <input
+                  id="trade-count"
+                  type="number"
+                  inputMode="numeric"
+                  min={MIN_TRADE_LIMIT}
+                  max={MAX_TRADE_LIMIT}
+                  step="1"
+                  value={draftTradeLimit}
+                  onInput={(event) =>
+                    setDraftTradeLimit(event.currentTarget.value)
+                  }
+                  aria-invalid={!draftTradeLimitValid}
+                  aria-describedby="trade-count-help"
+                />
+              </label>
+              <p id="trade-count-help" className="input-help">
+                {draftTradeLimitValid
+                  ? "5–100 completed position cycles. Default: 30."
+                  : "Enter a whole number from 5 to 100."}
+              </p>
+            </section>
+          </SettingsCategory>
+          <SettingsCategory title="Appearance">
+            <label className="field-label">
+              Theme <span>Chart and interface</span>
+              <select
+                value={draft.theme}
+                onChange={(event) =>
+                  setDraft((d) => ({
+                    ...d,
+                    theme: event.target.value as Theme,
+                  }))
+                }
+              >
+                <option value="dark">Dark mode</option>
+                <option value="light">Light mode</option>
+              </select>
+            </label>
+            <label className="field-label">
+              Display size <span>Text, controls, and chart labels</span>
+              <select
+                value={draft.displaySize}
+                onChange={(event) =>
+                  setDraft((d) => ({
+                    ...d,
+                    displaySize: event.target.value as DisplaySize,
+                  }))
+                }
+              >
+                <option value="half">Half size (-50%)</option>
+                <option value="small">Small (-30%)</option>
+                <option value="compact">Compact (-15%)</option>
+                <option value="comfortable">Comfortable (default)</option>
+                <option value="large">Large (+15%)</option>
+                <option value="extra-large">Extra large (+30%)</option>
+                <option value="huge">Huge (+50%)</option>
+              </select>
+            </label>
+          </SettingsCategory>
           <button
             className="primary-button full"
             disabled={!draftSettingsValid}
             onClick={() => {
-              if (
-                !Number.isFinite(draft.risk) ||
-                draft.risk <= 0 ||
-                draft.risk > 100
-              ) {
-                setToast("Risk must be greater than 0 and no more than 100%.");
-                return;
-              }
               if (!draftSettingsValid) return;
               const updated: Settings = {
                 ...draft,
