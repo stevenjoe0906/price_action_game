@@ -2126,6 +2126,9 @@ select {
   pointer-events: none;
   overflow: hidden;
   touch-action: none;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
 }
 .drawing-overlay.is-placing {
   pointer-events: all;

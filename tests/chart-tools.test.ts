@@ -83,7 +83,7 @@ test("drawing toolbar places, previews, edits, hides, deletes, undoes, and measu
     y: number,
     pointerId = 1,
     options: MouseEventInit = {},
-    pointerType = "touch",
+    pointerType = "mouse",
   ) => {
     const event = new dom.window.MouseEvent(type, {
       bubbles: true,
@@ -100,6 +100,14 @@ test("drawing toolbar places, previews, edits, hides, deletes, undoes, and measu
     act(() => target.dispatchEvent(event));
     return event;
   };
+  const touch = (
+    target: Element,
+    type: string,
+    x: number,
+    y: number,
+    id = 1,
+    options: MouseEventInit = {},
+  ) => pointer(target, type, x, y, id, options, "touch");
   const key = (value: string) =>
     act(() =>
       dom.window.dispatchEvent(
@@ -130,37 +138,67 @@ test("drawing toolbar places, previews, edits, hides, deletes, undoes, and measu
       Number(lens()?.getAttribute("data-focus-x")),
       Number(lens()?.getAttribute("data-focus-y")),
     ];
+    let menuOpens = 0;
+    host.addEventListener("contextmenu", () => menuOpens++);
+    const contextAt = (target: Element) => {
+      const event = new dom.window.MouseEvent("contextmenu", {
+        bubbles: true,
+        cancelable: true,
+        button: 2,
+      });
+      act(() => target.dispatchEvent(event));
+      return event;
+    };
     click("Trendline");
-    pointer(svg, "pointerdown", 100, 100);
+    touch(svg, "pointerdown", 100, 100);
     assert.ok(lens(), "Magnifier opens on touch preview");
     assert.deepEqual(focus(), [100, 100]);
-    pointer(svg, "pointermove", 200, 50);
+    const nativeTouch = new dom.window.Event("touchstart", {
+      bubbles: true,
+      cancelable: true,
+    });
+    svg.dispatchEvent(nativeTouch);
+    assert.ok(
+      nativeTouch.defaultPrevented,
+      "Native long-press callout is prevented",
+    );
+    assert.ok(
+      contextAt(svg).defaultPrevented,
+      "Long press cannot open the trading menu",
+    );
+    assert.ok(lens(), "Long press must not cancel the magnifier");
+    assert.equal(menuOpens, 0);
+    assert.match(button("Drawing magnet mode").textContent!, /Weak/);
+    touch(svg, "pointermove", 200, 50);
     assert.deepEqual(focus(), [200, 50]);
     let line = host.querySelector(".drawing-shape line")!;
+    assert.equal(line.getAttribute("x2"), "200");
+    touch(svg, "pointerup", 200, 50);
+    assert.equal(lens(), null);
+    assert.ok(
+      !svg.classList.contains("is-placing"),
+      "A swipe completes the drawing",
+    );
+    assert.equal(host.querySelectorAll(".drawing-handle").length, 2);
+    assert.equal(button("Undo drawing").disabled, false);
+    assert.equal(captured, null);
+    assert.ok(
+      contextAt(svg).defaultPrevented,
+      "A delayed long-press menu is also blocked",
+    );
+    touch(svg, "pointerdown", 350, 60);
+    touch(svg, "pointerup", 350, 60);
     assert.equal(
       line.getAttribute("x2"),
       "200",
-      "Line follows pointer before release",
+      "Blank tap cannot move a completed endpoint",
     );
-    pointer(svg, "pointerup", 200, 50);
-    assert.equal(lens(), null);
-    assert.ok(
-      svg.classList.contains("is-placing"),
-      "Release does not finish a drawing",
-    );
-    assert.equal(host.querySelectorAll(".drawing-handle").length, 0);
-    assert.equal(button("Undo drawing").disabled, true);
-    assert.equal(captured, null);
-    pointer(svg, "pointermove", 210, 60);
-    assert.equal(
-      line.getAttribute("x2"),
-      "210",
-      "Preview follows an unpressed pointer",
-    );
-    pointer(svg, "pointerdown", 200, 50);
-    pointer(svg, "pointerup", 200, 50);
+    assert.equal(line.getAttribute("y2"), "50");
     assert.equal(host.querySelectorAll(".drawing-shape").length, 1);
-    assert.equal(host.querySelectorAll(".drawing-handle").length, 2);
+    // A new blank-chart gesture must still be able to open the trading menu.
+    touch(host, "pointerdown", 350, 60);
+    assert.equal(contextAt(host).defaultPrevented, false);
+    assert.equal(menuOpens, 1);
     const endpoint = (name: string) =>
       host.querySelector(`.drawing-handle[data-handle="${name}"]`)!;
     assert.ok(
@@ -173,7 +211,7 @@ test("drawing toolbar places, previews, edits, hides, deletes, undoes, and measu
       pointer(svg, "pointerup", 100, 100, 1, {}, type);
     }
     assert.ok(
-      pointer(endpoint("from"), "pointerdown", 112, 104).defaultPrevented,
+      touch(endpoint("from"), "pointerdown", 112, 104).defaultPrevented,
     );
     assert.equal(captured, 1);
     assert.deepEqual(
@@ -187,7 +225,7 @@ test("drawing toolbar places, previews, edits, hides, deletes, undoes, and measu
       "none",
       "HTML chart ancestor blocks native touch scrolling",
     );
-    pointer(svg, "pointermove", 142, 124);
+    touch(svg, "pointermove", 142, 124);
     assert.deepEqual(focus(), [130, 120]);
     line = host.querySelector(".drawing-shape line")!;
     assert.equal(
@@ -207,7 +245,7 @@ test("drawing toolbar places, previews, edits, hides, deletes, undoes, and measu
       touchMove.defaultPrevented,
       "Page scrolling is prevented during a drag",
     );
-    pointer(svg, "pointerup", 152, 134);
+    touch(svg, "pointerup", 152, 134);
     assert.equal(lens(), null);
     assert.equal(
       line.getAttribute("x1"),
@@ -217,22 +255,26 @@ test("drawing toolbar places, previews, edits, hides, deletes, undoes, and measu
     assert.equal(captured, null);
     assert.equal(docBody().style.overflow, "");
     click("Undo drawing");
-    pointer(host.querySelector(".drawing-shape")!, "pointerdown", 150, 75);
-    pointer(svg, "pointerup", 150, 75);
-    pointer(endpoint("to"), "pointerdown", 205, 55);
-    pointer(svg, "pointermove", 265, 95);
+    touch(host.querySelector(".drawing-shape")!, "pointerdown", 150, 75);
+    touch(svg, "pointerup", 150, 75);
+    touch(endpoint("to"), "pointerdown", 205, 55);
+    touch(svg, "pointermove", 265, 95);
     line = host.querySelector(".drawing-shape line")!;
     assert.equal(line.getAttribute("x2"), "260");
     assert.equal(line.getAttribute("y2"), "90");
     assert.equal(line.getAttribute("x1"), "100");
-    pointer(svg, "pointercancel", 265, 95, 2);
+    touch(svg, "pointercancel", 265, 95, 2);
     assert.ok(lens(), "Secondary pointer cannot close the active magnifier");
     assert.equal(
       docBody().style.overflow,
       "hidden",
       "A second pointer cannot cancel the active drag",
     );
-    pointer(svg, "pointercancel", 265, 95);
+    touch(svg, "pointercancel", 265, 95);
+    assert.ok(
+      contextAt(svg).defaultPrevented,
+      "A menu arriving after cancellation is still blocked",
+    );
     assert.equal(lens(), null);
     assert.equal(
       line.getAttribute("x2"),
@@ -240,9 +282,9 @@ test("drawing toolbar places, previews, edits, hides, deletes, undoes, and measu
       "Cancellation restores the endpoint",
     );
     assert.equal(docBody().style.overflow, "");
-    pointer(endpoint("to"), "pointerdown", 205, 55);
-    pointer(svg, "pointermove", 230, 80);
-    pointer(svg, "lostpointercapture", 230, 80);
+    touch(endpoint("to"), "pointerdown", 205, 55);
+    touch(svg, "pointermove", 230, 80);
+    touch(svg, "lostpointercapture", 230, 80);
     assert.equal(lens(), null);
     assert.equal(
       line.getAttribute("x2"),
@@ -250,15 +292,15 @@ test("drawing toolbar places, previews, edits, hides, deletes, undoes, and measu
       "Losing pointer capture cancels the preview",
     );
     assert.equal(docBody().style.overflow, "");
-    pointer(endpoint("to"), "pointerdown", 205, 55);
-    pointer(svg, "pointermove", 255, 85);
-    pointer(svg, "pointerup", 255, 85);
+    touch(endpoint("to"), "pointerdown", 205, 55);
+    touch(svg, "pointermove", 255, 85);
+    touch(svg, "pointerup", 255, 85);
     assert.equal(line.getAttribute("x2"), "250");
     assert.equal(line.getAttribute("y2"), "80");
     click("Undo drawing");
-    pointer(host.querySelector(".drawing-shape")!, "pointerdown", 150, 75);
-    pointer(svg, "pointermove", 200, 50);
-    pointer(svg, "pointerup", 200, 50);
+    touch(host.querySelector(".drawing-shape")!, "pointerdown", 150, 75);
+    touch(svg, "pointermove", 200, 50);
+    touch(svg, "pointerup", 200, 50);
     line = host.querySelector(".drawing-shape line")!;
     assert.equal(line.getAttribute("x1"), "150");
     assert.equal(line.getAttribute("y1"), "75");
@@ -566,8 +608,12 @@ test("drawing toolbar places, previews, edits, hides, deletes, undoes, and measu
     assert.equal(snappedLine.getAttribute("y1"), "100");
     assert.equal(snappedLine.getAttribute("x2"), "200");
     assert.equal(snappedLine.getAttribute("y2"), "200");
-    pointer(endpoint("to"), "pointerdown", 200, 200);
-    pointer(svg, "pointermove", 302, 302);
+    touch(endpoint("to"), "pointerdown", 200, 200);
+    touch(svg, "pointermove", 302, 318);
+    assert.ok(
+      contextAt(svg).defaultPrevented,
+      "Long press cannot interrupt editing",
+    );
     assert.deepEqual(
       focus(),
       [300, 300],
@@ -578,7 +624,7 @@ test("drawing toolbar places, previews, edits, hides, deletes, undoes, and measu
       "Revealed candles are rendered in the lens",
     );
     assert.equal(lens()?.querySelector("text")?.textContent, "7000.00");
-    pointer(svg, "pointerup", 302, 302);
+    touch(svg, "pointerup", 302, 318);
     assert.equal(lens(), null);
     snappedLine = host.querySelector(".drawing-shape.selected line")!;
     assert.equal(snappedLine.getAttribute("x2"), "300");
@@ -733,18 +779,118 @@ test("drawing toolbar places, previews, edits, hides, deletes, undoes, and measu
     assert.ok(Math.abs(lineCoordinate("y2") - 300) < 1e-8);
     series.priceToCoordinate = project;
     series.coordinateToPrice = inverse;
+    // Touch taps still place individual anchors, and the second held tap can be
+    // moved with the magnifier before release.
+    setMode("off");
     click("Trendline");
-    pointer(svg, "pointerdown", 50, 50);
+    touch(svg, "pointerdown", 100, 100);
+    assert.ok(
+      contextAt(svg).defaultPrevented,
+      "Holding the first anchor cannot cancel it",
+    );
+    assert.ok(lens());
+    touch(svg, "pointerup", 100, 100);
+    assert.ok(svg.classList.contains("is-placing"));
+    touch(svg, "pointerdown", 200, 150);
+    assert.ok(lens());
+    assert.ok(contextAt(svg).defaultPrevented);
+    touch(svg, "pointermove", 220, 170);
+    touch(svg, "pointerup", 225, 175);
+    assert.equal(lineCoordinate("x2"), 225);
+    assert.equal(lineCoordinate("y2"), 175);
+    assert.ok(!svg.classList.contains("is-placing"));
+    // The explicit Off choice remains free, even close to candle OHLC.
+    assert.match(button("Drawing magnet mode").textContent!, /Off/);
+    // A touch on an unselected stroke close to its end edits that end instead
+    // of shifting the whole object. All candles have OHLC at 200/100/400/300.
+    const touchLine = selectedLine();
+    key("Escape");
+    setMode("weak");
+    touch(touchLine, "pointerdown", 223, 175);
+    assert.ok(lens());
+    assert.ok(contextAt(svg).defaultPrevented);
+    touch(svg, "pointermove", 300, 118);
+    assert.deepEqual(
+      focus(),
+      [300, 100],
+      "Unselected endpoint snaps to candle high",
+    );
+    touch(svg, "pointerup", 300, 118);
+    assert.equal(touchLine.getAttribute("x1"), "100");
+    assert.equal(touchLine.getAttribute("y1"), "100");
+    assert.equal(touchLine.getAttribute("x2"), "300");
+    assert.equal(touchLine.getAttribute("y2"), "100");
+    // All four OHLC points remain available when a touch endpoint is dragged.
+    for (const [x, y] of [
+      [310, 200],
+      [320, 300],
+      [330, 400],
+      [340, 100],
+    ]) {
+      const previousX = Number(touchLine.getAttribute("x2"));
+      const previousY = Number(touchLine.getAttribute("y2"));
+      touch(endpoint("to"), "pointerdown", previousX, previousY);
+      const near = y === 400 ? y - 16 : y + 16;
+      touch(svg, "pointermove", x, near);
+      assert.deepEqual(focus(), [x, y]);
+      touch(svg, "pointerup", x, near);
+      assert.equal(Number(touchLine.getAttribute("x2")), x);
+      assert.equal(Number(touchLine.getAttribute("y2")), y);
+    }
+    setMode("off");
+    click("Trend-Based Fib Extension");
+    touch(svg, "pointerdown", 100, 300);
+    touch(svg, "pointermove", 200, 100);
+    touch(svg, "pointerup", 200, 100);
+    assert.ok(
+      svg.classList.contains("is-placing"),
+      "A/B swipe still requires the third anchor",
+    );
+    touch(svg, "pointerdown", 300, 200);
+    touch(svg, "pointerup", 300, 200);
+    assert.equal(
+      host
+        .querySelector('.drawing-shape.selected[data-kind="fib-extension"]')
+        ?.querySelectorAll(".drawing-handle").length,
+      3,
+    );
+    assert.ok(!svg.classList.contains("is-placing"));
+    click("Gann Box");
+    touch(svg, "pointerdown", 100, 100);
+    touch(svg, "pointermove", 220, 200);
+    touch(svg, "pointerup", 220, 200);
+    assert.equal(
+      host
+        .querySelector('.drawing-shape.selected[data-kind="gann-box"]')
+        ?.querySelectorAll(".drawing-handle").length,
+      4,
+    );
+    assert.ok(!svg.classList.contains("is-placing"));
+    // A single-anchor tool can be positioned with a touch drag too.
+    click("Horizontal line");
+    touch(svg, "pointerdown", 50, 50);
+    touch(svg, "pointermove", 60, 75);
+    touch(svg, "pointerup", 60, 80);
+    assert.equal(lineCoordinate("y1"), 80);
+    assert.ok(!svg.classList.contains("is-placing"));
+    pointer(host, "pointerdown", 250, 250, 1, { button: 2 });
+    assert.equal(
+      contextAt(host).defaultPrevented,
+      false,
+      "Desktop right-click is not suppressed",
+    );
+    click("Trendline");
+    touch(svg, "pointerdown", 50, 50);
     assert.ok(lens());
     key("Escape");
     assert.equal(lens(), null, "Escape hides the lens");
     click("Trendline");
-    pointer(svg, "pointerdown", 50, 50);
+    touch(svg, "pointerdown", 50, 50);
     assert.ok(lens());
     act(() => dom.window.dispatchEvent(new dom.window.Event("blur")));
     assert.equal(lens(), null, "Window blur hides the lens");
     click("Trendline");
-    pointer(svg, "pointerdown", 50, 50);
+    touch(svg, "pointerdown", 50, 50);
     assert.equal(docBody().style.overflow, "hidden");
     act(() => root.unmount());
     assert.equal(

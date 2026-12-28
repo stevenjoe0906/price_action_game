@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { snapDrawingPoint } from "../lib/drawing-magnet";
+import { snapDrawingPoint, TOUCH_MAGNET_RADIUS } from "../lib/drawing-magnet";
 
 const bars = [
   { open: 80, high: 90, low: 60, close: 70 },
@@ -37,6 +37,19 @@ test("magnet off preserves free coordinates; weak uses screen distance; strong s
       { logical: 0, price },
     );
   }
+});
+
+test("touch Weak magnet catches OHLC within a larger radius while Off remains free", () => {
+  const point = { logical: 0, price: 44 };
+  assert.equal(snapDrawingPoint(point, "weak", bars, project, size), point);
+  assert.deepEqual(
+    snapDrawingPoint(point, "weak", bars, project, size, TOUCH_MAGNET_RADIUS),
+    { logical: 0, price: 60 },
+  );
+  assert.equal(
+    snapDrawingPoint(point, "off", bars, project, size, TOUCH_MAGNET_RADIUS),
+    point,
+  );
 });
 
 test("magnet uses nearest candle and excludes missing, future, whitespace, and off-pane data", () => {

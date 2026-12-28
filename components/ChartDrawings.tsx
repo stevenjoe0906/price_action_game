@@ -26,7 +26,12 @@ import {
   type DrawingPoint,
 } from "@/lib/drawings";
 
-import { snapDrawingPoint, type MagnetMode } from "@/lib/drawing-magnet";
+import {
+  snapDrawingPoint,
+  TOUCH_MAGNET_RADIUS,
+  WEAK_MAGNET_RADIUS,
+  type MagnetMode,
+} from "@/lib/drawing-magnet";
 import FloatingDrawingToolbar from "./FloatingDrawingToolbar";
 import ChartTextAnnotation from "./ChartTextAnnotation";
 import DrawingMagnetMenu from "./DrawingMagnetMenu";
@@ -52,10 +57,21 @@ type Props = {
   onNavigationLock?: (locked: boolean) => void;
 };
 type Tool = "cursor" | DrawingKind;
+const TOUCH_SWIPE_DISTANCE = 8;
+const TOUCH_MENU_GUARD_MS = 1000;
+const singleAnchor = (kind: Tool) =>
+  ["horizontal", "vertical", "text", "arrow-up", "arrow-down"].includes(kind);
+
+function placementPreview(drawing: Drawing, p: DrawingPoint): Drawing {
+  if (singleAnchor(drawing.kind)) return { ...drawing, from: p, to: p };
+  if (drawing.kind === "fib-extension" && drawing.third)
+    return { ...drawing, third: p };
+  return { ...drawing, to: p };
+}
 type PointerPosition = Pick<
   ReactPointerEvent<SVGElement>,
   "clientX" | "clientY" | "ctrlKey" | "metaKey" | "shiftKey"
->;
+> & { pointerType?: string };
 type Edit = {
   original: Drawing;
   start: DrawingPoint;
@@ -138,6 +154,19 @@ export default function ChartDrawings({
   const [tool, setTool] = useState<Tool>("cursor");
   const [selected, setSelected] = useState<string | null>(null);
   const [magnet, setMagnet] = useState<MagnetMode>("off");
+  const currentMagnet = useRef<MagnetMode>("off");
+  const magnetChosen = useRef(false);
+  const changeMagnet = (value: MagnetMode) => {
+    magnetChosen.current = true;
+    currentMagnet.current = value;
+    setMagnet(value);
+    setSnapTarget(null);
+  };
+  const prepareTouchMagnet = (event: PointerPosition) => {
+    // Opt into forgiving touch snapping until the user explicitly picks a mode.
+    if (event.pointerType === "touch" && !magnetChosen.current)
+      changeMagnet("weak");
+  };
   const [snapTarget, setSnapTarget] = useState<DrawingPoint | null>(null);
   const [hidden, setHidden] = useState(false);
   const [color, setColor] = useState<DrawingColor>("blue");
@@ -155,7 +184,9 @@ export default function ChartDrawings({
     y: number;
     pointer: number;
     touch: boolean;
+    placement?: "first" | "next";
   } | null>(null);
+  const touchMenuUntil = useRef(0);
   const [magnifier, setMagnifier] = useState<{
     finger: { x: number; y: number };
     point: DrawingPoint;
@@ -182,6 +213,7 @@ export default function ChartDrawings({
       ctrlKey: event.ctrlKey,
       metaKey: event.metaKey,
       shiftKey: event.shiftKey,
+      pointerType: event.pointerType,
     };
   };
   const size = chart?.paneSize() ?? { width: 0, height: 0 };
@@ -206,18 +238,22 @@ export default function ChartDrawings({
       : snapped(raw, event);
   };
   const snapped = (raw: DrawingPoint, event: PointerPosition) => {
+    const configured = currentMagnet.current;
     const mode =
       event.ctrlKey || event.metaKey
-        ? magnet === "off"
+        ? configured === "off"
           ? "strong"
           : "off"
-        : magnet;
+        : configured;
     const result = snapDrawingPoint(
       raw,
       mode,
       mode === "off" ? [] : candles,
       screen,
       size,
+      down.current?.touch || event.pointerType === "touch"
+        ? TOUCH_MAGNET_RADIUS
+        : WEAK_MAGNET_RADIUS,
     );
     setSnapTarget(result === raw ? null : result);
     return result;
@@ -262,6 +298,8 @@ export default function ChartDrawings({
   };
   const releasePointer = () => {
     const pointer = down.current?.pointer;
+    if (down.current?.touch)
+      touchMenuUntil.current = Date.now() + TOUCH_MENU_GUARD_MS;
     down.current = null;
     setMagnifier(null);
     if (pointer !== undefined && svg.current?.hasPointerCapture?.(pointer))
@@ -277,6 +315,47 @@ export default function ChartDrawings({
       surface.style.touchAction = previous;
     };
   }, [tool, selected, !!edit]);
+  useEffect(() => {
+    const surface = svg.current?.parentElement;
+    if (!surface) return;
+    const resetGuard = () => {
+      // A fresh gesture (e.g. a deliberate long press on empty chart space)
+      // must not inherit suppression from the previous drawing gesture.
+      if (!down.current) touchMenuUntil.current = 0;
+    };
+    const drawingTarget = (event: Event) =>
+      event.target instanceof Element &&
+      !!event.target.closest(".drawing-overlay") &&
+      (live.current.tool !== "cursor" ||
+        !!event.target.closest(".drawing-shape, .drawing-handle"));
+    const suppressContext = (event: MouseEvent) => {
+      if (
+        down.current?.touch ||
+        touchMenuUntil.current > Date.now() ||
+        ((event as PointerEvent).pointerType === "touch" &&
+          drawingTarget(event))
+      ) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
+    // iOS can synthesize a contextmenu without pointerType, or after capture is
+    // lost. Prevent its native touch callout and the app's trading context menu.
+    const suppressTouchCallout = (event: TouchEvent) => {
+      if (event.cancelable && drawingTarget(event)) event.preventDefault();
+    };
+    surface.addEventListener("pointerdown", resetGuard, true);
+    surface.addEventListener("contextmenu", suppressContext, true);
+    surface.addEventListener("touchstart", suppressTouchCallout, {
+      capture: true,
+      passive: false,
+    });
+    return () => {
+      surface.removeEventListener("pointerdown", resetGuard, true);
+      surface.removeEventListener("contextmenu", suppressContext, true);
+      surface.removeEventListener("touchstart", suppressTouchCallout, true);
+    };
+  }, []);
   useEffect(() => {
     if (!dragging) return;
     const body = document.body;
@@ -399,11 +478,35 @@ export default function ChartDrawings({
   const start = (event: ReactPointerEvent<SVGSVGElement>) => {
     if (event.button !== 0 || tool === "cursor" || down.current) return;
     rememberPointer(event);
+    prepareTouchMagnet(event);
     const p = point(event);
     if (!p) return;
     event.preventDefault();
     event.stopPropagation();
     callbacks.current();
+    if (event.pointerType === "touch") {
+      const drawing: Drawing = draft
+        ? placementPreview(draft, p)
+        : {
+            id: `drawing-${nextId.current++}`,
+            kind: tool,
+            from: p,
+            to: p,
+            color,
+          };
+      down.current = {
+        x: event.clientX,
+        y: event.clientY,
+        pointer: event.pointerId,
+        touch: true,
+        placement: draft ? "next" : "first",
+      };
+      event.currentTarget.setPointerCapture(event.pointerId);
+      setDragging(true);
+      setDraft(drawing);
+      showMagnifier(event, p);
+      return;
+    }
     if (draft) {
       if (draft.kind === "fib-extension") {
         if (draft.third) finish({ ...draft, third: p });
@@ -434,7 +537,7 @@ export default function ChartDrawings({
       x: event.clientX,
       y: event.clientY,
       pointer: event.pointerId,
-      touch: event.pointerType === "touch",
+      touch: false,
     };
     event.currentTarget.setPointerCapture(event.pointerId);
     setDragging(true);
@@ -484,16 +587,13 @@ export default function ChartDrawings({
         );
       }
     } else if (draft) {
-      setDraft(
-        draft.kind === "fib-extension" && draft.third
-          ? { ...draft, third: p }
-          : { ...draft, to: p },
-      );
+      setDraft(placementPreview(draft, p));
       showMagnifier(event, p);
     }
   };
   const move = (event: ReactPointerEvent<SVGSVGElement>) => {
     if (tool === "cursor" && !edit) return;
+    if (event.pointerType === "touch" && !down.current) return;
     if (down.current && event.pointerId !== down.current.pointer) return;
     if (down.current) event.preventDefault();
     rememberPointer(event);
@@ -519,15 +619,17 @@ export default function ChartDrawings({
       ctrlKey: event.ctrlKey,
       metaKey: event.metaKey,
       shiftKey: event.type === "keydown",
+      pointerType: lastPointer.current.pointerType,
     });
   };
   const up = (event: ReactPointerEvent<SVGSVGElement>) => {
     if (!down.current || event.pointerId !== down.current.pointer) return;
-    const moved =
-      Math.hypot(
-        event.clientX - down.current.x,
-        event.clientY - down.current.y,
-      ) >= 4;
+    const gesture = down.current;
+    const distance = Math.hypot(
+      event.clientX - gesture.x,
+      event.clientY - gesture.y,
+    );
+    const moved = distance >= 4;
     releasePointer();
     down.current = null;
     setDragging(false);
@@ -539,9 +641,38 @@ export default function ChartDrawings({
       setEdit(null);
       lastPointer.current = null;
       setSnapTarget(null);
+    } else if (draft && gesture.touch && gesture.placement) {
+      // Touch: a swipe confirms the visible two-anchor segment on release;
+      // a tap confirms just one anchor. The next held tap can be refined.
+      const p = point(event);
+      if (!p) {
+        cancel();
+        return;
+      }
+      const result = placementPreview(draft, p);
+      setSnapTarget(null);
+      lastPointer.current = null;
+      if (draft.kind === "text") {
+        setDraft(null);
+        setTextEditor({ drawing: result, isNew: true, value: "" });
+        setTool("cursor");
+      } else if (singleAnchor(draft.kind)) {
+        finish(result);
+      } else if (
+        gesture.placement === "first" &&
+        (distance < TOUCH_SWIPE_DISTANCE ||
+          (result.from.logical === result.to.logical &&
+            result.from.price === result.to.price))
+      ) {
+        setDraft({ ...draft, from: p, to: p });
+      } else if (draft.kind === "fib-extension" && !draft.third) {
+        // A swipe or the second tap commits A–B; C is still required.
+        setDraft({ ...result, third: p });
+      } else {
+        finish(result);
+      }
     } else if (draft) updatePreview(event);
-    // Creation is click-based: releasing a pointer never commits an anchor.
-    // Keep the draft live until the next deliberate click/tap.
+    // Mouse/pen creation remains click-based; release never commits an anchor.
   };
   const beginEdit = (
     event: ReactPointerEvent<SVGElement>,
@@ -551,10 +682,11 @@ export default function ChartDrawings({
     if (tool !== "cursor" || textEditor || event.button !== 0 || down.current)
       return;
     rememberPointer(event);
+    prepareTouchMagnet(event);
     const p = point(event, false);
     if (!p || !svg.current) return;
     if (
-      handle !== "move" &&
+      (handle !== "move" || event.pointerType === "touch") &&
       !["horizontal", "vertical", "text", "arrow-up", "arrow-down"].includes(
         drawing.kind,
       )
@@ -563,7 +695,9 @@ export default function ChartDrawings({
       const bounds = svg.current.getBoundingClientRect();
       const x = event.clientX - bounds.left,
         y = event.clientY - bounds.top;
-      let distance = Infinity;
+      // Touching the stroke near an endpoint also works before selection.
+      let distance =
+        handle === "move" ? Math.max(22, 12 * textScale) : Infinity;
       const candidates =
         drawing.kind === "gann-box"
           ? GANN_BOX_HANDLES
@@ -967,13 +1101,7 @@ export default function ChartDrawings({
             <Glyph path={t.path} filled={t.id === "highlight-rectangle"} />
           </button>
         ))}
-        <DrawingMagnetMenu
-          mode={magnet}
-          onChange={(value) => {
-            setMagnet(value);
-            setSnapTarget(null);
-          }}
-        />
+        <DrawingMagnetMenu mode={magnet} onChange={changeMagnet} />
         <div className="drawing-divider" />
         <button
           aria-label="Undo drawing"
@@ -1229,8 +1357,8 @@ export default function ChartDrawings({
                   ? "click the end of the pullback (C)"
                   : "click the end of Leg 1 (B)"
               : draft
-                ? "click the endpoint"
-                : "click the first point"}{" "}
+                ? "click or tap the endpoint"
+                : "click or tap the first point (swipe on touch)"}{" "}
           <span>
             {tool === "trend" ? "Hold Shift: horizontal / vertical · " : ""}Esc
             to cancel
