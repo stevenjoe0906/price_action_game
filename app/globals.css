@@ -2135,6 +2135,16 @@ select {
 .drawing-overlay.is-editing {
   z-index: 6;
 }
+.drawing-magnifier {
+  position: absolute;
+  z-index: 12;
+  pointer-events: none;
+  overflow: hidden;
+  outline: 1px solid;
+  border-radius: 8px;
+  box-shadow: 0 3px 12px #0004;
+  box-sizing: border-box;
+}
 .drawing-shape {
   cursor: move;
   touch-action: none;

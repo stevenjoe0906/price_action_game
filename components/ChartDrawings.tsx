@@ -31,11 +31,15 @@ import FloatingDrawingToolbar from "./FloatingDrawingToolbar";
 import ChartTextAnnotation from "./ChartTextAnnotation";
 import DrawingMagnetMenu from "./DrawingMagnetMenu";
 import { chartPrice } from "@/lib/chart-display";
+import { magnifierEditPoint } from "@/lib/drawing-magnifier";
+import type { Theme } from "@/lib/theme";
+import DrawingMagnifier from "./DrawingMagnifier";
 
 type Props = {
   chart: IChartApi | null;
   series: ISeriesApi<"Candlestick"> | null;
   textScale: number;
+  theme?: Theme;
   candles?: readonly {
     open: number;
     high: number;
@@ -123,6 +127,7 @@ export default function ChartDrawings({
   chart,
   series,
   textScale,
+  theme = "dark",
   candles = [],
   revealFactor = null,
   onInteract,
@@ -145,7 +150,24 @@ export default function ChartDrawings({
   const [edit, setEdit] = useState<Edit | null>(null);
   const [dragging, setDragging] = useState(false);
   const svg = useRef<SVGSVGElement>(null);
-  const down = useRef<{ x: number; y: number; pointer: number } | null>(null);
+  const down = useRef<{
+    x: number;
+    y: number;
+    pointer: number;
+    touch: boolean;
+  } | null>(null);
+  const [magnifier, setMagnifier] = useState<{
+    finger: { x: number; y: number };
+    point: DrawingPoint;
+  } | null>(null);
+  const showMagnifier = (event: PointerPosition, target: DrawingPoint) => {
+    if (!down.current?.touch || !svg.current) return;
+    const bounds = svg.current.getBoundingClientRect();
+    setMagnifier({
+      finger: { x: event.clientX - bounds.left, y: event.clientY - bounds.top },
+      point: target,
+    });
+  };
   const nextId = useRef(1);
   const lastPointer = useRef<PointerPosition | null>(null);
   const refreshShift = useRef<(event: KeyboardEvent) => void>(() => {});
@@ -241,6 +263,7 @@ export default function ChartDrawings({
   const releasePointer = () => {
     const pointer = down.current?.pointer;
     down.current = null;
+    setMagnifier(null);
     if (pointer !== undefined && svg.current?.hasPointerCapture?.(pointer))
       svg.current.releasePointerCapture(pointer);
   };
@@ -411,10 +434,12 @@ export default function ChartDrawings({
       x: event.clientX,
       y: event.clientY,
       pointer: event.pointerId,
+      touch: event.pointerType === "touch",
     };
     event.currentTarget.setPointerCapture(event.pointerId);
     setDragging(true);
     setDraft(drawing);
+    showMagnifier(event, p);
   };
   const editAt = (
     current: Edit,
@@ -451,13 +476,21 @@ export default function ChartDrawings({
     if (!p) return;
     if (edit) {
       const moved = editAt(edit, p, event);
-      if (validAnchors(moved)) setEdit({ ...edit, preview: moved });
-    } else if (draft)
+      if (validAnchors(moved)) {
+        setEdit({ ...edit, preview: moved });
+        showMagnifier(
+          event,
+          magnifierEditPoint(edit.original, moved, edit.handle, edit.start, p),
+        );
+      }
+    } else if (draft) {
       setDraft(
         draft.kind === "fib-extension" && draft.third
           ? { ...draft, third: p }
           : { ...draft, to: p },
       );
+      showMagnifier(event, p);
+    }
   };
   const move = (event: ReactPointerEvent<SVGSVGElement>) => {
     if (tool === "cursor" && !edit) return;
@@ -554,11 +587,13 @@ export default function ChartDrawings({
       x: event.clientX,
       y: event.clientY,
       pointer: event.pointerId,
+      touch: event.pointerType === "touch",
     };
     setDragging(true);
     setSelected(drawing.id);
     setColor(drawing.color);
     setEdit({ original: drawing, start: p, preview: drawing, handle });
+    showMagnifier(event, magnifierEditPoint(drawing, drawing, handle, p, p));
   };
   const openText = (drawing: Drawing) => {
     cancel();
@@ -1109,6 +1144,18 @@ export default function ChartDrawings({
             )
             .map(renderDrawing)}
       </svg>
+      {magnifier && chart && (
+        <DrawingMagnifier
+          pane={size}
+          finger={magnifier.finger}
+          point={magnifier.point}
+          candles={candles}
+          screen={screen}
+          logicalAt={(x) => chart.timeScale().coordinateToLogical(x)}
+          theme={theme}
+          revealFactor={revealFactor}
+        />
+      )}
       {textEditor && editorPoint && (
         <form
           className="drawing-text-editor"

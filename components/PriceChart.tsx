@@ -742,6 +742,7 @@ export default function PriceChart({
           </div>
         )}
         <ChartDrawings
+          theme={theme}
           candles={candles}
           chart={api.current}
           series={series.current}

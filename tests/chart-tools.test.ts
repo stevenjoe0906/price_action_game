@@ -83,6 +83,7 @@ test("drawing toolbar places, previews, edits, hides, deletes, undoes, and measu
     y: number,
     pointerId = 1,
     options: MouseEventInit = {},
+    pointerType = "touch",
   ) => {
     const event = new dom.window.MouseEvent(type, {
       bubbles: true,
@@ -94,7 +95,7 @@ test("drawing toolbar places, previews, edits, hides, deletes, undoes, and measu
     });
     Object.defineProperties(event, {
       pointerId: { value: pointerId },
-      pointerType: { value: "touch" },
+      pointerType: { value: pointerType },
     });
     act(() => target.dispatchEvent(event));
     return event;
@@ -124,9 +125,17 @@ test("drawing toolbar places, previews, edits, hides, deletes, undoes, and measu
       ),
     );
     const svg = host.querySelector("svg.drawing-overlay")!;
+    const lens = () => host.querySelector<SVGSVGElement>(".drawing-magnifier");
+    const focus = () => [
+      Number(lens()?.getAttribute("data-focus-x")),
+      Number(lens()?.getAttribute("data-focus-y")),
+    ];
     click("Trendline");
     pointer(svg, "pointerdown", 100, 100);
+    assert.ok(lens(), "Magnifier opens on touch preview");
+    assert.deepEqual(focus(), [100, 100]);
     pointer(svg, "pointermove", 200, 50);
+    assert.deepEqual(focus(), [200, 50]);
     let line = host.querySelector(".drawing-shape line")!;
     assert.equal(
       line.getAttribute("x2"),
@@ -134,6 +143,7 @@ test("drawing toolbar places, previews, edits, hides, deletes, undoes, and measu
       "Line follows pointer before release",
     );
     pointer(svg, "pointerup", 200, 50);
+    assert.equal(lens(), null);
     assert.ok(
       svg.classList.contains("is-placing"),
       "Release does not finish a drawing",
@@ -157,10 +167,20 @@ test("drawing toolbar places, previews, edits, hides, deletes, undoes, and measu
       +endpoint("from").getAttribute("r")! >= 22,
       "Endpoint grab area is at least 44px wide",
     );
+    for (const type of ["mouse", "pen"]) {
+      pointer(endpoint("from"), "pointerdown", 100, 100, 1, {}, type);
+      assert.equal(lens(), null, `${type} does not open the magnifier`);
+      pointer(svg, "pointerup", 100, 100, 1, {}, type);
+    }
     assert.ok(
       pointer(endpoint("from"), "pointerdown", 112, 104).defaultPrevented,
     );
     assert.equal(captured, 1);
+    assert.deepEqual(
+      focus(),
+      [100, 100],
+      "Lens follows the actual anchor, not an offset finger",
+    );
     assert.equal(docBody().style.overflow, "hidden");
     assert.equal(
       host.style.touchAction,
@@ -168,6 +188,7 @@ test("drawing toolbar places, previews, edits, hides, deletes, undoes, and measu
       "HTML chart ancestor blocks native touch scrolling",
     );
     pointer(svg, "pointermove", 142, 124);
+    assert.deepEqual(focus(), [130, 120]);
     line = host.querySelector(".drawing-shape line")!;
     assert.equal(
       line.getAttribute("x1"),
@@ -187,6 +208,7 @@ test("drawing toolbar places, previews, edits, hides, deletes, undoes, and measu
       "Page scrolling is prevented during a drag",
     );
     pointer(svg, "pointerup", 152, 134);
+    assert.equal(lens(), null);
     assert.equal(
       line.getAttribute("x1"),
       "140",
@@ -204,12 +226,14 @@ test("drawing toolbar places, previews, edits, hides, deletes, undoes, and measu
     assert.equal(line.getAttribute("y2"), "90");
     assert.equal(line.getAttribute("x1"), "100");
     pointer(svg, "pointercancel", 265, 95, 2);
+    assert.ok(lens(), "Secondary pointer cannot close the active magnifier");
     assert.equal(
       docBody().style.overflow,
       "hidden",
       "A second pointer cannot cancel the active drag",
     );
     pointer(svg, "pointercancel", 265, 95);
+    assert.equal(lens(), null);
     assert.equal(
       line.getAttribute("x2"),
       "200",
@@ -219,6 +243,7 @@ test("drawing toolbar places, previews, edits, hides, deletes, undoes, and measu
     pointer(endpoint("to"), "pointerdown", 205, 55);
     pointer(svg, "pointermove", 230, 80);
     pointer(svg, "lostpointercapture", 230, 80);
+    assert.equal(lens(), null);
     assert.equal(
       line.getAttribute("x2"),
       "200",
@@ -543,7 +568,18 @@ test("drawing toolbar places, previews, edits, hides, deletes, undoes, and measu
     assert.equal(snappedLine.getAttribute("y2"), "200");
     pointer(endpoint("to"), "pointerdown", 200, 200);
     pointer(svg, "pointermove", 302, 302);
+    assert.deepEqual(
+      focus(),
+      [300, 300],
+      "Lens follows the snapped OHLC anchor",
+    );
+    assert.ok(
+      lens()?.querySelector("g > g > rect"),
+      "Revealed candles are rendered in the lens",
+    );
+    assert.equal(lens()?.querySelector("text")?.textContent, "7000.00");
     pointer(svg, "pointerup", 302, 302);
+    assert.equal(lens(), null);
     snappedLine = host.querySelector(".drawing-shape.selected line")!;
     assert.equal(snappedLine.getAttribute("x2"), "300");
     assert.equal(snappedLine.getAttribute("y2"), "300");
@@ -697,6 +733,16 @@ test("drawing toolbar places, previews, edits, hides, deletes, undoes, and measu
     assert.ok(Math.abs(lineCoordinate("y2") - 300) < 1e-8);
     series.priceToCoordinate = project;
     series.coordinateToPrice = inverse;
+    click("Trendline");
+    pointer(svg, "pointerdown", 50, 50);
+    assert.ok(lens());
+    key("Escape");
+    assert.equal(lens(), null, "Escape hides the lens");
+    click("Trendline");
+    pointer(svg, "pointerdown", 50, 50);
+    assert.ok(lens());
+    act(() => dom.window.dispatchEvent(new dom.window.Event("blur")));
+    assert.equal(lens(), null, "Window blur hides the lens");
     click("Trendline");
     pointer(svg, "pointerdown", 50, 50);
     assert.equal(docBody().style.overflow, "hidden");
