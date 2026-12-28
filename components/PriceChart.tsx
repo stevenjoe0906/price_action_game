@@ -36,7 +36,7 @@ import { createChartNavigation } from "@/lib/chart-navigation";
 import { createOscillatorPanes } from "@/lib/chart-oscillators";
 import { calculateEMA, nextEMA } from "@/lib/indicators";
 import ChartOrderMenu from "./ChartOrderMenu";
-import { captureChartPanel } from "@/lib/chart-screenshot";
+import { captureChartSurface } from "@/lib/chart-screenshot";
 import ChartLineControls from "./ChartLineControls";
 import type { ChartOrderType } from "@/lib/order-ticket";
 import type { Side } from "@/lib/engine";
@@ -122,10 +122,10 @@ export default function PriceChart({
     if (!onCaptureReady) return;
     onCaptureReady(() => {
       const native = container.current;
-      const panel = native?.closest<HTMLElement>(".chart-panel");
-      if (!api.current || !native || !panel)
+      const surface = native?.closest<HTMLElement>(".chart-surface");
+      if (!api.current || !native || !surface)
         return Promise.reject(new Error("Chart unavailable"));
-      return captureChartPanel(api.current, native, panel);
+      return captureChartSurface(api.current, native, surface);
     });
     return () => onCaptureReady(null);
   }, [onCaptureReady]);
