@@ -8,6 +8,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
+import { flushSync } from "react-dom";
 import {
   CandlestickSeries,
   LineSeries,
@@ -36,7 +37,7 @@ import { createChartNavigation } from "@/lib/chart-navigation";
 import { createOscillatorPanes } from "@/lib/chart-oscillators";
 import { calculateEMA, nextEMA } from "@/lib/indicators";
 import ChartOrderMenu from "./ChartOrderMenu";
-import { captureChartPanel } from "@/lib/chart-screenshot";
+import { captureChartSurface } from "@/lib/chart-screenshot";
 import ChartLineControls from "./ChartLineControls";
 import type { ChartOrderType } from "@/lib/order-ticket";
 import type { Side } from "@/lib/engine";
@@ -118,14 +119,19 @@ export default function PriceChart({
     navigation.current?.lock("drawing", locked);
     setDrawingLocked(locked);
   }, []);
+  const [revision, redraw] = useState(0);
   useEffect(() => {
     if (!onCaptureReady) return;
     onCaptureReady(() => {
       const native = container.current;
-      const panel = native?.closest<HTMLElement>(".chart-panel");
-      if (!api.current || !native || !panel)
+      const surface = native?.closest<HTMLElement>(".chart-surface");
+      if (!api.current || !native || !surface)
         return Promise.reject(new Error("Chart unavailable"));
-      return captureChartPanel(api.current, native, panel);
+      return captureChartSurface(api.current, native, surface, () => {
+        // React's normal animation-frame redraw may lag behind the chart's
+        // synchronous screenshot draw. Commit the same live overlays now.
+        flushSync(() => redraw((n) => n + 1));
+      });
     });
     return () => onCaptureReady(null);
   }, [onCaptureReady]);
@@ -147,7 +153,6 @@ export default function PriceChart({
     navigation.current?.lock("gesture", active);
     if (active) callbacks.current.onDragStart();
   }, []);
-  const [revision, redraw] = useState(0);
   const scheduleChartRedraw = useRef<() => void>(() => {});
   const gestureViewportChanged = useCallback(
     () => scheduleChartRedraw.current(),

@@ -56,33 +56,36 @@ async function drawSvg(
     URL.revokeObjectURL(url);
   }
 }
-/** Capture the actual chart canvas and its visible HTML/SVG overlays. No screen-sharing permission or foreignObject rasterization is required. */
-export async function captureChartPanel(
+/** Capture exactly the native chart rectangle, including its axes and chart
+ * annotations, without capturing the surrounding panel or interactive chrome.
+ * This only changes the PNG, never the visible chart.
+ */
+export async function captureChartSurface(
   chart: IChartApi,
   native: HTMLElement,
-  panel: HTMLElement,
+  surface: HTMLElement,
+  refreshOverlays: () => void,
 ): Promise<Blob> {
-  const bounds = panel.getBoundingClientRect();
-  const nativeBounds = native.getBoundingClientRect();
-  const rootHeight = nativeBounds.bottom - bounds.top;
-  if (
-    bounds.width <= 0 ||
-    rootHeight <= 0 ||
-    nativeBounds.width <= 0 ||
-    nativeBounds.height <= 0
-  )
+  const initialBounds = native.getBoundingClientRect();
+  if (initialBounds.width <= 0 || initialBounds.height <= 0)
     throw new Error("Chart is not visible");
+  // Lightweight Charts flushes pending candle, time-scale and price-scale
+  // updates during takeScreenshot. React overlays may still use the old
+  // projection (including a missing fill on the newly revealed exit bar).
+  // Read the native bitmap first, then synchronously commit overlays using
+  // the resulting chart coordinates before serializing any SVG or HTML.
   const nativeImage = chart.takeScreenshot(true, false);
-  const scale = Math.min(
-    2,
-    Math.max(1, nativeImage.width / nativeBounds.width),
-  );
+  refreshOverlays();
+  const bounds = native.getBoundingClientRect();
+  if (bounds.width <= 0 || bounds.height <= 0)
+    throw new Error("Chart is not visible");
+  const scale = Math.min(2, Math.max(1, nativeImage.width / bounds.width));
   const canvas = document.createElement("canvas");
   canvas.width = Math.ceil(bounds.width * scale);
-  canvas.height = Math.ceil(rootHeight * scale);
+  canvas.height = Math.ceil(bounds.height * scale);
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("Chart image unavailable");
-  ctx.scale(scale, scale);
+  ctx.scale(canvas.width / bounds.width, canvas.height / bounds.height);
   const relative = (rect: DOMRect | DOMRectReadOnly): Box => ({
     left: rect.left - bounds.left,
     top: rect.top - bounds.top,
@@ -101,7 +104,7 @@ export async function captureChartPanel(
   const visit = (element: Element) => {
     if (
       element.matches(
-        ".replay-toolbar, .loading-overlay, .tooltip, .chart-order-menu, .drawing-text-editor",
+        ".drawing-toolbar, .chart-indicators, .drawing-magnet-menu, .chart-crosshair, .touch-crosshair-target, .drawing-magnifier, .loading-overlay, .tooltip, .chart-order-menu, .drawing-text-editor",
       )
     )
       return;
@@ -114,7 +117,10 @@ export async function captureChartPanel(
       Number(style.opacity) === 0 ||
       !box.width ||
       !box.height ||
-      box.top >= rootHeight
+      box.top >= bounds.height ||
+      box.left >= bounds.width ||
+      box.top + box.height <= 0 ||
+      box.left + box.width <= 0
     )
       return;
     if (element === native) {
@@ -155,7 +161,7 @@ export async function captureChartPanel(
         c.rect(box.left, box.top, box.width, box.height);
         c.clip();
       });
-    // Preserve DOM stacking for the chart overlays and toolbar.
+    // Preserve DOM stacking for the chart overlays.
     const nodes = [...element.childNodes].sort((a, b) => {
       const z = (node: Node) =>
         node instanceof Element
@@ -182,7 +188,7 @@ export async function captureChartPanel(
     }
     ops.push((c) => c.restore());
   };
-  visit(panel);
+  visit(surface);
   for (const paint of ops) await paint(ctx);
   return new Promise((resolve, reject) =>
     canvas.toBlob(
