@@ -64,11 +64,21 @@ export async function captureChartSurface(
   chart: IChartApi,
   native: HTMLElement,
   surface: HTMLElement,
+  refreshOverlays: () => void,
 ): Promise<Blob> {
+  const initialBounds = native.getBoundingClientRect();
+  if (initialBounds.width <= 0 || initialBounds.height <= 0)
+    throw new Error("Chart is not visible");
+  // Lightweight Charts flushes pending candle, time-scale and price-scale
+  // updates during takeScreenshot. React overlays may still use the old
+  // projection (including a missing fill on the newly revealed exit bar).
+  // Read the native bitmap first, then synchronously commit overlays using
+  // the resulting chart coordinates before serializing any SVG or HTML.
+  const nativeImage = chart.takeScreenshot(true, false);
+  refreshOverlays();
   const bounds = native.getBoundingClientRect();
   if (bounds.width <= 0 || bounds.height <= 0)
     throw new Error("Chart is not visible");
-  const nativeImage = chart.takeScreenshot(true, false);
   const scale = Math.min(2, Math.max(1, nativeImage.width / bounds.width));
   const canvas = document.createElement("canvas");
   canvas.width = Math.ceil(bounds.width * scale);

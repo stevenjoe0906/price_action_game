@@ -8,6 +8,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
+import { flushSync } from "react-dom";
 import {
   CandlestickSeries,
   LineSeries,
@@ -118,6 +119,7 @@ export default function PriceChart({
     navigation.current?.lock("drawing", locked);
     setDrawingLocked(locked);
   }, []);
+  const [revision, redraw] = useState(0);
   useEffect(() => {
     if (!onCaptureReady) return;
     onCaptureReady(() => {
@@ -125,7 +127,11 @@ export default function PriceChart({
       const surface = native?.closest<HTMLElement>(".chart-surface");
       if (!api.current || !native || !surface)
         return Promise.reject(new Error("Chart unavailable"));
-      return captureChartSurface(api.current, native, surface);
+      return captureChartSurface(api.current, native, surface, () => {
+        // React's normal animation-frame redraw may lag behind the chart's
+        // synchronous screenshot draw. Commit the same live overlays now.
+        flushSync(() => redraw((n) => n + 1));
+      });
     });
     return () => onCaptureReady(null);
   }, [onCaptureReady]);
@@ -147,7 +153,6 @@ export default function PriceChart({
     navigation.current?.lock("gesture", active);
     if (active) callbacks.current.onDragStart();
   }, []);
-  const [revision, redraw] = useState(0);
   const scheduleChartRedraw = useRef<() => void>(() => {});
   const gestureViewportChanged = useCallback(
     () => scheduleChartRedraw.current(),
