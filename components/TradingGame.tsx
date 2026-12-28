@@ -176,6 +176,7 @@ function Icon({ name, size = 18 }: { name: string; size?: number }) {
       </>
     ),
     arrow: <path d="M5 12h14m-5-5 5 5-5 5" />,
+    back: <path d="M19 12H5m5-5-5 5 5 5" />,
     check: <path d="m5 12 4 4L19 6" />,
     close: <path d="m6 6 12 12M6 18 18 6" />,
     shield: (
@@ -253,14 +254,21 @@ function Modal({
   children,
   close,
   wide = false,
+  fullscreen = false,
+  back,
+  viewKey,
 }: {
   title: string;
   subtitle?: string;
   children: ReactNode;
   close: () => void;
   wide?: boolean;
+  fullscreen?: boolean;
+  back?: () => void;
+  viewKey?: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef(close);
   closeRef.current = close;
   useEffect(() => {
@@ -315,6 +323,13 @@ function Modal({
       previous?.focus();
     };
   }, []);
+  useEffect(() => {
+    if (!fullscreen) return;
+    // The journal list and game summary share a window. Start each view at
+    // the top, and restore focus inside the modal when Back disappears.
+    if (scrollRef.current) scrollRef.current.scrollTop = 0;
+    ref.current?.focus();
+  }, [fullscreen, viewKey]);
   return (
     <div
       className="modal-backdrop"
@@ -328,10 +343,15 @@ function Modal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="modal-title"
-        className={`modal ${wide ? "wide" : ""}`}
+        className={`modal${wide ? " wide" : ""}${fullscreen ? " statistics-modal" : ""}`}
       >
         <div className="modal-heading">
-          <div>
+          {back && (
+            <button className="secondary-button statistics-back" onClick={back}>
+              <Icon name="back" size={16} /> Back
+            </button>
+          )}
+          <div className={fullscreen ? "statistics-heading-text" : undefined}>
             <h2 id="modal-title">{title}</h2>
             {subtitle && <p>{subtitle}</p>}
           </div>
@@ -343,7 +363,19 @@ function Modal({
             <Icon name="close" />
           </button>
         </div>
-        {children}
+        {fullscreen ? (
+          <div
+            className="statistics-scroll"
+            ref={scrollRef}
+            tabIndex={0}
+            role="region"
+            aria-label="Statistics content"
+          >
+            {children}
+          </div>
+        ) : (
+          children
+        )}
       </div>
     </div>
   );
@@ -2586,7 +2618,9 @@ export default function TradingGame() {
               : "Your last 10 completed or restarted games per mode, saved on this browser."
           }
           close={() => setModal(null)}
-          wide
+          fullscreen
+          viewKey={selected?.id ?? "journal"}
+          back={selected ? () => setSelected(null) : undefined}
         >
           {!selected && (
             <>
@@ -2668,7 +2702,7 @@ export default function TradingGame() {
               </button>
             )}
           {selected ? (
-            <SummaryView summary={selected} back={() => setSelected(null)} />
+            <SummaryView summary={selected} />
           ) : historyRecords.length ? (
             <div className="history-list">
               {historyRecords.map((s) => (
@@ -2854,13 +2888,7 @@ function PriceInput({
     </label>
   );
 }
-function SummaryView({
-  summary: s,
-  back,
-}: {
-  summary: Summary;
-  back: () => void;
-}) {
+function SummaryView({ summary: s }: { summary: Summary }) {
   const wins = s.trades.filter((t) => t.net > 0).length;
   const profits = s.trades.reduce((a, t) => a + Math.max(t.net, 0), 0),
     losses = s.trades.reduce((a, t) => a + Math.max(-t.net, 0), 0);
@@ -2884,126 +2912,132 @@ function SummaryView({
   return (
     <>
       <SummaryExport summary={s} />
-      <div className="summary-mode">
-        <strong>{modeName(modeOf(s))} Mode</strong>
-        {s.challenge && (
-          <span
-            className={
-              s.outcome === "passed"
-                ? "positive"
-                : s.outcome === "failed"
-                  ? "negative"
-                  : ""
-            }
+      <div className="summary-overview">
+        <div className="summary-account">
+          <div className="summary-mode">
+            <strong>{modeName(modeOf(s))} Mode</strong>
+            {s.challenge && (
+              <span
+                className={
+                  s.outcome === "passed"
+                    ? "positive"
+                    : s.outcome === "failed"
+                      ? "negative"
+                      : ""
+                }
+              >
+                {outcomeName(s.outcome)}
+              </span>
+            )}
+          </div>
+          <div className="summary-top">
+            <div>
+              <span>
+                {s.id === "current" ? "CURRENT BALANCE" : "FINAL BALANCE"}
+              </span>
+              <h3>${money(s.balance)}</h3>
+            </div>
+            <div className={tone(s.net)}>
+              <strong>{signed(s.net)}</strong>
+              <span>{signed((s.net / initial) * 100)}% return</span>
+            </div>
+          </div>
+          {s.id === "current" && (
+            <p className="input-help">
+              Realized results so far. Open-position P&L is shown on the
+              dashboard; the balance plot includes completed trades.
+            </p>
+          )}
+          {s.challenge && (
+            <div className="summary-metrics challenge-history">
+              <Detail label="Starting balance" value={`$${money(initial)}`} />
+              <Detail
+                label="Max drawdown limit"
+                value={`${s.challenge.maxDrawdownPercent}% ($${money(initial - drawdownFloor(s.challenge))})`}
+              />
+              <Detail
+                label="Target profit"
+                value={`${s.challenge.targetProfitPercent}% ($${money(profitTarget(s.challenge) - initial)})`}
+              />
+              <Detail
+                label="Max equity drawdown"
+                value={`${(s.maxEquityDrawdown ?? 0).toFixed(2)}%`}
+              />
+            </div>
+          )}
+          <div className="summary-metrics">
+            <Detail
+              label="Win rate"
+              value={
+                s.trades.length
+                  ? `${((wins / s.trades.length) * 100).toFixed(1)}%`
+                  : "—"
+              }
+            />
+            <Detail label="Closed trades" value={String(s.trades.length)} />
+            <Detail
+              label="Profit factor"
+              value={
+                losses ? (profits / losses).toFixed(2) : profits ? "∞" : "—"
+              }
+            />
+            <Detail
+              label="Avg. TP/SL ratio"
+              value={formatRatio(averageRatio(s.trades))}
+            />
+            <Detail
+              label="Total fees"
+              value={`$${money(s.fees)}`}
+              className="negative"
+            />
+            <Detail
+              label="Trade-close drawdown"
+              value={`${drawdown.toFixed(2)}%`}
+            />
+            <Detail
+              label="Progress"
+              value={
+                s.challenge
+                  ? `${(((s.balance - initial) / (profitTarget(s.challenge) - initial)) * 100).toFixed(1)}% of target`
+                  : `${s.trades.length} / ${tradeLimitOf(s)}`
+              }
+            />
+          </div>
+        </div>
+        <div className="equity-chart">
+          <span>BALANCE BY COMPLETED TRADE</span>
+          <svg
+            viewBox="0 0 680 165"
+            role="img"
+            aria-label="Account balance at each completed trade"
           >
-            {outcomeName(s.outcome)}
-          </span>
-        )}
-      </div>
-      <div className="summary-top">
-        <div>
-          <span>
-            {s.id === "current" ? "CURRENT BALANCE" : "FINAL BALANCE"}
-          </span>
-          <h3>${money(s.balance)}</h3>
-        </div>
-        <div className={tone(s.net)}>
-          <strong>{signed(s.net)}</strong>
-          <span>{signed((s.net / initial) * 100)}% return</span>
-        </div>
-      </div>
-      {s.id === "current" && (
-        <p className="input-help">
-          Realized results so far. Open-position P&L is shown on the dashboard;
-          the balance plot includes completed trades.
-        </p>
-      )}
-      {s.challenge && (
-        <div className="summary-metrics challenge-history">
-          <Detail label="Starting balance" value={`$${money(initial)}`} />
-          <Detail
-            label="Max drawdown limit"
-            value={`${s.challenge.maxDrawdownPercent}% ($${money(initial - drawdownFloor(s.challenge))})`}
-          />
-          <Detail
-            label="Target profit"
-            value={`${s.challenge.targetProfitPercent}% ($${money(profitTarget(s.challenge) - initial)})`}
-          />
-          <Detail
-            label="Max equity drawdown"
-            value={`${(s.maxEquityDrawdown ?? 0).toFixed(2)}%`}
-          />
-        </div>
-      )}
-      <div className="summary-metrics">
-        <Detail
-          label="Win rate"
-          value={
-            s.trades.length
-              ? `${((wins / s.trades.length) * 100).toFixed(1)}%`
-              : "—"
-          }
-        />
-        <Detail label="Closed trades" value={String(s.trades.length)} />
-        <Detail
-          label="Profit factor"
-          value={losses ? (profits / losses).toFixed(2) : profits ? "∞" : "—"}
-        />
-        <Detail
-          label="Avg. TP/SL ratio"
-          value={formatRatio(averageRatio(s.trades))}
-        />
-        <Detail
-          label="Total fees"
-          value={`$${money(s.fees)}`}
-          className="negative"
-        />
-        <Detail
-          label="Trade-close drawdown"
-          value={`${drawdown.toFixed(2)}%`}
-        />
-        <Detail
-          label="Progress"
-          value={
-            s.challenge
-              ? `${(((s.balance - initial) / (profitTarget(s.challenge) - initial)) * 100).toFixed(1)}% of target`
-              : `${s.trades.length} / ${tradeLimitOf(s)}`
-          }
-        />
-      </div>
-      <div className="equity-chart">
-        <span>BALANCE BY COMPLETED TRADE</span>
-        <svg
-          viewBox="0 0 680 165"
-          role="img"
-          aria-label="Account balance at each completed trade"
-        >
-          <path
-            d="M20 25h640M20 82h640M20 140h640"
-            stroke="var(--border)"
-            strokeDasharray="3 5"
-          />
-          <path
-            d={`${path} L660 155 L20 155 Z`}
-            fill={s.net >= 0 ? "var(--green)" : "var(--red)"}
-            fillOpacity=".08"
-          />
-          <path
-            d={path}
-            fill="none"
-            stroke={s.net >= 0 ? "var(--green)" : "var(--red)"}
-            strokeWidth="2.5"
-          />
-        </svg>
-        <div>
-          <span>START · ${money(initial)}</span>
-          <span>
-            TRADE {s.trades.length} · ${money(values[values.length - 1])}
-          </span>
+            <path
+              d="M20 25h640M20 82h640M20 140h640"
+              stroke="var(--border)"
+              strokeDasharray="3 5"
+            />
+            <path
+              d={`${path} L660 155 L20 155 Z`}
+              fill={s.net >= 0 ? "var(--green)" : "var(--red)"}
+              fillOpacity=".08"
+            />
+            <path
+              d={path}
+              fill="none"
+              stroke={s.net >= 0 ? "var(--green)" : "var(--red)"}
+              strokeWidth="2.5"
+            />
+          </svg>
+          <div>
+            <span>START · ${money(initial)}</span>
+            <span>
+              TRADE {s.trades.length} · ${money(values[values.length - 1])}
+            </span>
+          </div>
         </div>
       </div>
       {s.trades.length > 0 && (
-        <details className="summary-trades">
+        <details className="summary-trades" open>
           <summary>Review {s.trades.length} closed trades</summary>
           <div className="table-scroll summary-table">
             <table>
@@ -3045,9 +3079,6 @@ function SummaryView({
           </div>
         </details>
       )}
-      <button className="secondary-button full" onClick={back}>
-        All completed games <Icon name="history" size={16} />
-      </button>
     </>
   );
 }
