@@ -29,6 +29,7 @@ import {
 } from "lightweight-charts";
 import { chartPrice, chartTime, chartTimeTick } from "@/lib/chart-display";
 import ChartDrawings from "./ChartDrawings";
+import type { DrawingHistory } from "@/lib/drawings";
 import ChartExecutionMarkers, {
   executionMarkerMetrics,
 } from "./ChartExecutionMarkers";
@@ -57,6 +58,8 @@ export type { ChartLine } from "@/lib/chart-lines";
 type Props = {
   candles: Candle[];
   onCaptureReady?: (capture: (() => Promise<Blob>) | null) => void;
+  initialDrawings?: DrawingHistory;
+  onDrawingsChange?: (history: DrawingHistory) => void;
   revealFactor?: number | null;
   lines: ChartLine[];
   fills: Fill[];
@@ -77,6 +80,8 @@ type Props = {
 export default function PriceChart({
   candles,
   onCaptureReady,
+  initialDrawings,
+  onDrawingsChange,
   revealFactor = null,
   lines,
   fills,
@@ -761,6 +766,8 @@ export default function PriceChart({
           </div>
         )}
         <ChartDrawings
+          initialHistory={initialDrawings}
+          onHistoryChange={onDrawingsChange}
           theme={theme}
           candles={candles}
           chart={api.current}

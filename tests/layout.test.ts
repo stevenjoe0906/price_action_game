@@ -110,7 +110,7 @@ test("execution information is read-only in Settings and absent from the normal 
   const root = createRoot(dom.window.document.getElementById("app")!);
   const doc = dom.window.document;
   const text =
-    "Active games are not saved. Refreshing starts a fresh session.\n0.01% market slippage. No funding";
+    "Unfinished games are saved automatically on this browser and resume paused after reload.\n0.01% market slippage. No funding";
   try {
     act(() => root.render(createElement(TradingGame)));
     assert.ok(!doc.body.textContent!.includes(text));

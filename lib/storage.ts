@@ -196,9 +196,10 @@ export function saveSettings(s: Settings) {
     }),
   );
 }
-export function summarize(g: Game): Summary {
+export function summarize(g: Game, id?: string): Summary {
   return {
     id:
+      id ??
       globalThis.crypto?.randomUUID?.() ??
       `${Date.now()}-${Math.random().toString(36).slice(2)}`,
     date: new Date().toISOString(),

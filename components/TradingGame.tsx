@@ -26,6 +26,13 @@ import {
   clearHistoricalTradeScreenshots,
 } from "@/lib/trade-screenshots";
 import { chartPrice } from "@/lib/chart-display";
+import {
+  activeGameId,
+  clearActiveGame,
+  loadActiveGame,
+  saveActiveGame,
+} from "@/lib/active-game";
+import { emptyDrawings, type DrawingHistory } from "@/lib/drawings";
 import ResizableChartPanels from "./ResizableChartPanels";
 import { useTouchLayout } from "@/lib/use-touch-layout";
 import PositionProtection from "./PositionProtection";
@@ -356,6 +363,11 @@ export default function TradingGame() {
   const fillSound = useRef<ReturnType<typeof createFillSound> | null>(null);
   settingsRef.current = settings;
   const [candles, setCandles] = useState<Candle[]>([]);
+  const candlesRef = useRef<Candle[]>([]);
+  const activeId = useRef<string | null>(null);
+  const drawingsRef = useRef<DrawingHistory>(emptyDrawings);
+  const [restored, setRestored] = useState(false);
+  const [saveWarning, setSaveWarning] = useState("");
   const [session, setSession] = useState<MarketSession | null>(null);
   const sessionRef = useRef<MarketSession | null>(null);
   const buffer = useRef<Candle[]>([]);
@@ -444,6 +456,37 @@ export default function TradingGame() {
   const hold = useRef<ReturnType<typeof createReplayTimer> | null>(null);
   const speedRef = useRef(speed);
   speedRef.current = speed;
+  const checkpoint = useCallback(() => {
+    const g = gameRef.current;
+    const s = sessionRef.current;
+    if (!activeId.current || !g || !s || summarySaved.current) return;
+    try {
+      const { candles: initial, ...source } = s;
+      saveActiveGame({
+        id: activeId.current,
+        game: g,
+        session: source,
+        anchor: initial.length,
+        candles: candlesRef.current,
+        chartFillStart: chartFillStart.current,
+        chartTradeStart: chartTradeStart.current,
+        drawings: drawingsRef.current,
+      });
+      setSaveWarning("");
+    } catch {
+      setSaveWarning(
+        "Auto-save could not update. Reloading may recover an older game. Free browser storage to continue saving.",
+      );
+    }
+  }, []);
+  const updateDrawings = useCallback(
+    (history: DrawingHistory) => {
+      if (history === drawingsRef.current) return;
+      drawingsRef.current = history;
+      checkpoint();
+    },
+    [checkpoint],
+  );
   const saveJournalSummary = (summary: Summary) => {
     const previous = loadSummaries();
     const all = saveSummary(summary);
@@ -465,34 +508,40 @@ export default function TradingGame() {
         : t,
     ),
   });
-  const commit = useCallback((g: Game): Promise<void> => {
-    const previousCount = gameRef.current?.trades.length ?? 0;
-    if (g.trades.length > previousCount)
-      g = withScreenshotIds(g, previousCount);
-    const ids = g.trades
-      .slice(previousCount)
-      .flatMap((t) => (t.screenshotId ? [t.screenshotId] : []));
-    const filled = hasNewFills(gameRef.current, g);
-    gameRef.current = g;
-    setGame(g);
-    if (filled && settingsRef.current.fillSound) fillSound.current?.play();
-    if (g.notice) setToast(g.notice);
-    if (g.status !== "active") {
+  const commit = useCallback(
+    (g: Game): Promise<void> => {
+      const previousCount = gameRef.current?.trades.length ?? 0;
+      if (g.trades.length > previousCount)
+        g = withScreenshotIds(g, previousCount);
+      const ids = g.trades
+        .slice(previousCount)
+        .flatMap((t) => (t.screenshotId ? [t.screenshotId] : []));
+      const filled = hasNewFills(gameRef.current, g);
+      gameRef.current = g;
+      // Persist the engine and the matching revealed chart synchronously, before
+      // the UI permits another action or a page refresh can interrupt capture.
+      checkpoint();
+      setGame(g);
+      if (filled && settingsRef.current.fillSound) fillSound.current?.play();
+      if (g.notice) setToast(g.notice);
+      if (g.status !== "active") {
+        setPlaying(false);
+        hold.current?.stop();
+        hold.current = null;
+        setTicket(false);
+      }
+      if (!ids.length) return Promise.resolve();
+      // Freeze the replay at the exit candle until the complete chart image is read.
+      capturing.current = true;
       setPlaying(false);
       hold.current?.stop();
       hold.current = null;
+      setActivityVisible(false);
       setTicket(false);
-    }
-    if (!ids.length) return Promise.resolve();
-    // Freeze the replay at the exit candle until the complete chart image is read.
-    capturing.current = true;
-    setPlaying(false);
-    hold.current?.stop();
-    hold.current = null;
-    setActivityVisible(false);
-    setTicket(false);
-    return new Promise<void>((resolve) => setCaptureJob({ ids, resolve }));
-  }, []);
+      return new Promise<void>((resolve) => setCaptureJob({ ids, resolve }));
+    },
+    [checkpoint],
+  );
   useEffect(() => {
     if (!captureJob) return;
     let live = true;
@@ -537,6 +586,45 @@ export default function TradingGame() {
     setSettings(loadSettings());
     const summaries = loadSummaries();
     setSaved(summaries);
+    try {
+      const recovery = loadActiveGame();
+      if (!recovery) return;
+      // A completed or restarted game may have been archived immediately
+      // before a reload. Its stable ID prevents recovering it as a new game.
+      if (summaries.some((summary) => summary.id === recovery.id)) {
+        clearActiveGame();
+        return;
+      }
+      const recoveredSession: MarketSession = {
+        ...recovery.session,
+        candles: recovery.candles.slice(0, recovery.anchor),
+      };
+      activeId.current = recovery.id;
+      gameRef.current = recovery.game;
+      sessionRef.current = recoveredSession;
+      candlesRef.current = recovery.candles;
+      drawingsRef.current = recovery.drawings;
+      chartFillStart.current = recovery.chartFillStart;
+      chartTradeStart.current = recovery.chartTradeStart;
+      buffer.current = [];
+      summarySaved.current = false;
+      setGame(recovery.game);
+      setSession(recoveredSession);
+      setCandles(recovery.candles);
+      setPlaying(false);
+      setTicket(false);
+      setToast(
+        recovery.game.status === "finished"
+          ? "Recovering completed game record."
+          : "Unfinished game restored. Replay is paused.",
+      );
+    } catch {
+      setSaveWarning(
+        "Could not recover the saved game. Starting a new game will replace the recovery copy if storage is available.",
+      );
+    } finally {
+      setRestored(true);
+    }
   }, []);
   useEffect(() => {
     if (!settings.fillSound) return;
@@ -588,15 +676,25 @@ export default function TradingGame() {
   useEffect(() => {
     if (game?.status === "finished" && !summarySaved.current && !captureJob) {
       summarySaved.current = true;
-      const summary = summarize(game);
+      const summary = summarize(game, activeId.current ?? undefined);
       setSelected(summary);
       setHistoryMode(modeOf(summary));
       setModal("history");
       try {
         setSaved(saveJournalSummary(summary));
+        // Archive first; only then remove the temporary checkpoint. A stale
+        // copy left by a failed removal is ignored by its archived ID.
+        try {
+          clearActiveGame();
+          setSaveWarning("");
+        } catch {
+          setSaveWarning(
+            "Game archived, but the temporary recovery copy could not be removed.",
+          );
+        }
       } catch {
         setToast(
-          "Game completed, but browser storage is unavailable. This summary will be lost on refresh.",
+          "Game completed, but the journal could not be saved. If auto-save succeeded, reload to recover the completed record.",
         );
         setSaved((previous) => retainSummaries([summary, ...previous]));
       }
@@ -610,7 +708,7 @@ export default function TradingGame() {
     }
   }, [modal]);
   const loadChart = async (mode: "new" | "refresh" | "restart") => {
-    if (locked.current || capturing.current) return;
+    if (!restored || locked.current || capturing.current) return;
     if (mode === "refresh" && !canRefreshChart(gameRef.current)) return;
     locked.current = true;
     setLoading(true);
@@ -640,7 +738,10 @@ export default function TradingGame() {
             finishGame(gameRef.current),
             gameRef.current.trades.length,
           );
-          const archive = { ...summarize(ended), restarted: true };
+          const archive = {
+            ...summarize(ended, activeId.current ?? undefined),
+            restarted: true,
+          };
           let all: Summary[];
           try {
             all = saveJournalSummary(archive);
@@ -665,9 +766,12 @@ export default function TradingGame() {
             : undefined,
           currentSettings.tradeLimit,
         );
+        activeId.current = activeGameId();
         summarySaved.current = false;
       }
       sessionRef.current = s;
+      candlesRef.current = s.candles;
+      drawingsRef.current = emptyDrawings;
       setSession(s);
       buffer.current = [];
       chartFillStart.current = g.fills.length;
@@ -733,8 +837,11 @@ export default function TradingGame() {
             : "Latest closed candle reached. Refresh the chart to continue.",
         );
       }
+      // Commit the candle before the matching engine snapshot, without saving
+      // any buffered, unrevealed market data.
+      candlesRef.current = [...candlesRef.current, candle];
+      setCandles(candlesRef.current);
       commit(next);
-      setCandles((c) => [...c, candle]);
       if (next.status !== "active") {
         setPlaying(false);
         setTicket(false);
@@ -1201,13 +1308,30 @@ export default function TradingGame() {
     setPlaying(false);
     stopHold();
     try {
-      // Only delete screenshots belonging to this unsaved game.
+      // Remove the recovery copy before any asynchronous image deletion so
+      // a reload cannot resurrect a game the user explicitly discarded.
+      try {
+        clearActiveGame();
+        activeId.current = null;
+        setSaveWarning("");
+      } catch {
+        const warning =
+          "Could not remove the recovery copy. Free browser storage, then try Give up again.";
+        setSaveWarning(warning);
+        setToast(warning);
+        setModal(null);
+        return;
+      }
+      // Only delete screenshots belonging to this unarchived game.
       const removed = await removeTradeScreenshots(
         current.trades.flatMap((t) => (t.screenshotId ? [t.screenshotId] : [])),
       );
       // Do not finish or summarize: abandoning is not a recorded game outcome.
       gameRef.current = null;
       sessionRef.current = null;
+      candlesRef.current = [];
+      activeId.current = null;
+      drawingsRef.current = emptyDrawings;
       buffer.current = [];
       chartFillStart.current = 0;
       chartTradeStart.current = 0;
@@ -1319,6 +1443,12 @@ export default function TradingGame() {
           </button>
         </div>
       </header>
+      {saveWarning && (
+        <div className="error-banner autosave-warning" role="alert">
+          <Icon name="info" />
+          <span>{saveWarning}</span>
+        </div>
+      )}
       {error && (
         <div className="error-banner" role="alert">
           <Icon name="info" />
@@ -1473,6 +1603,8 @@ export default function TradingGame() {
                 key={chartRevision}
                 candles={candles}
                 onCaptureReady={registerCapture}
+                initialDrawings={drawingsRef.current}
+                onDrawingsChange={updateDrawings}
                 revealFactor={revealSymbol ? session?.factor : null}
                 lines={lines}
                 fills={
@@ -1506,11 +1638,11 @@ export default function TradingGame() {
                 <StartModePicker
                   settings={settings}
                   onChange={selectNextMode}
-                  disabled={loading}
+                  disabled={loading || !restored}
                 />
                 <button
                   className="primary-button large"
-                  disabled={loading}
+                  disabled={loading || !restored}
                   onClick={() => void loadChart("new")}
                 >
                   {loading ? (
@@ -1518,7 +1650,11 @@ export default function TradingGame() {
                   ) : (
                     <Icon name="play" />
                   )}{" "}
-                  {loading ? loadMessage : "Start a new game"}
+                  {loading
+                    ? loadMessage
+                    : !restored
+                      ? "Checking for saved game…"
+                      : "Start a new game"}
                   {!loading && <Icon name="arrow" />}
                 </button>
               </div>
@@ -2254,7 +2390,7 @@ export default function TradingGame() {
         <Modal
           title="Settings"
           subtitle={
-            "Active games are not saved. Refreshing starts a fresh session.\n0.01% market slippage. No funding"
+            "Unfinished games are saved automatically on this browser and resume paused after reload.\n0.01% market slippage. No funding"
           }
           close={() => setModal(null)}
         >
@@ -2786,8 +2922,9 @@ export default function TradingGame() {
               Reaching the last historical candle closes positions and cancels
               pending orders. The game continues on another chart. Settings,
               completed games and trade screenshots are local; reloading the
-              page discards an active game. Direct market data needs an internet
-              connection. Installed historical archives can be replayed offline.
+              page restores the unfinished game and pauses replay. Direct market
+              data needs an internet connection. Installed historical archives
+              can be replayed offline.
             </p>
           </div>
           <button
