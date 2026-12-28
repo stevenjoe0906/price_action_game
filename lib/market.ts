@@ -14,6 +14,20 @@ export const seconds = (interval: Interval) =>
   })[interval];
 export type MarketSymbol = keyof typeof markets;
 export const MARKET_SYMBOLS = Object.keys(markets) as MarketSymbol[];
+/** Keep known symbols in catalog order, deduplicating stale stored selections. */
+export function normalizeMarketSelection(value: unknown): MarketSymbol[] {
+  return Array.isArray(value)
+    ? MARKET_SYMBOLS.filter((symbol) => value.includes(symbol))
+    : [];
+}
+export function validMarketSelection(value: unknown): value is MarketSymbol[] {
+  return (
+    Array.isArray(value) &&
+    value.length > 0 &&
+    normalizeMarketSelection(value).length === value.length
+  );
+}
+
 export const earliestMarketTime = (symbol: MarketSymbol) =>
   Date.parse(markets[symbol]);
 const MIN_HISTORY = 500;
@@ -263,10 +277,14 @@ export async function randomSession(
   interval: Interval,
   onProgress?: (message: string) => void,
   preferredSymbol?: MarketSymbol,
+  enabledMarkets: readonly MarketSymbol[] = MARKET_SYMBOLS,
 ): Promise<MarketSession> {
+  const enabled = normalizeMarketSelection(enabledMarkets);
+  if (!enabled.length)
+    throw new Error("Select at least one asset in Settings.");
   onProgress?.("Checking historical data…");
   const catalog = await localMarkets();
-  const available = MARKET_SYMBOLS.filter(
+  const available = enabled.filter(
     (symbol) =>
       (!catalog || !!catalog[symbol]?.length) &&
       hasPotentialHistory(symbol, interval, catalog?.[symbol]),
@@ -294,7 +312,7 @@ export async function randomSession(
     }
   }
   throw new Error(
-    "Not enough available history for 500 candles and a future bar. Download more months with pnpm data:download or choose a shorter interval.",
+    "Not enough available history for 500 candles and a future bar in the selected assets. Enable more assets in Settings, choose a shorter interval, or download more months with pnpm data:download.",
   );
 }
 async function symbolSession(

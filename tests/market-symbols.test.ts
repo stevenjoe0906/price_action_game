@@ -73,6 +73,30 @@ test("all six markets are independently selected, cached, normalized and replaye
       await randomSession("15m", undefined, symbol);
     }
     assert.deepEqual([...downloads.values()], [1, 1, 1, 1, 1, 1]);
+    Math.random = () => 0.1;
+    assert.equal(
+      (await randomSession("5m", undefined, undefined, ["ETHUSDT", "XAUUSDT"]))
+        .symbol,
+      "ETHUSDT",
+    );
+    Math.random = () => 0.99;
+    assert.equal(
+      (await randomSession("5m", undefined, undefined, ["ETHUSDT", "XAUUSDT"]))
+        .symbol,
+      "XAUUSDT",
+    );
+    assert.equal(
+      (await randomSession("5m", undefined, undefined, ["QQQUSDT"])).symbol,
+      "QQQUSDT",
+    );
+    await assert.rejects(
+      randomSession("5m", undefined, "BTCUSDT", ["ETHUSDT"]),
+      /Not enough available history/,
+    );
+    await assert.rejects(
+      randomSession("5m", undefined, undefined, []),
+      /Select at least one asset/,
+    );
     await assert.rejects(randomSession("1d"), /Not enough available history/);
     assert.deepEqual(
       [...downloads.values()],

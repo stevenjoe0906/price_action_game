@@ -7,6 +7,7 @@ import {
   loadSettings,
   saveSettings,
 } from "../lib/storage";
+import { MARKET_SYMBOLS, type MarketSymbol } from "../lib/market";
 function storage(
   t: { after: (fn: () => void) => void },
   value: string | null = null,
@@ -208,4 +209,52 @@ test("trade count validates inclusive integer limits and invalid storage falls b
       /Trade count/,
     );
   }
+});
+
+test("asset preferences default to all six, survive saving, and reject empty or invalid selections", (t) => {
+  storage(t, JSON.stringify({ risk: 2, interval: "15m" }));
+  assert.deepEqual(loadSettings().enabledMarkets, MARKET_SYMBOLS);
+  for (const enabledMarkets of [
+    ["ETHUSDT"],
+    ["BTCUSDT", "XAUUSDT", "SPYUSDT"],
+  ] as MarketSymbol[][]) {
+    saveSettings({ ...defaults, enabledMarkets });
+    assert.deepEqual(loadSettings().enabledMarkets, enabledMarkets);
+  }
+  for (const enabledMarkets of [
+    [],
+    ["UNKNOWN"],
+    ["ETHUSDT", "ETHUSDT"],
+  ] as MarketSymbol[][])
+    assert.throws(
+      () => saveSettings({ ...defaults, enabledMarkets }),
+      /Select at least one supported asset/,
+    );
+  assert.deepEqual(loadSettings().enabledMarkets, [
+    "BTCUSDT",
+    "XAUUSDT",
+    "SPYUSDT",
+  ]);
+});
+
+test("stored asset preferences filter unknown symbols and duplicates without losing other settings", (t) => {
+  storage(
+    t,
+    JSON.stringify({
+      ...defaults,
+      risk: 2,
+      interval: "1h",
+      enabledMarkets: ["QQQUSDT", "invalid", "QQQUSDT", "ETHUSDT"],
+    }),
+  );
+  const settings = loadSettings();
+  assert.deepEqual(settings.enabledMarkets, ["ETHUSDT", "QQQUSDT"]);
+  assert.equal(settings.risk, 2);
+  assert.equal(settings.interval, "1h");
+});
+
+test("invalid or empty stored asset preferences recover to the default catalog", (t) => {
+  storage(t, JSON.stringify({ ...defaults, risk: 2, enabledMarkets: [] }));
+  assert.deepEqual(loadSettings().enabledMarkets, MARKET_SYMBOLS);
+  assert.equal(loadSettings().risk, 2);
 });

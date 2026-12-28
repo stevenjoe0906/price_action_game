@@ -75,6 +75,8 @@ import {
 import {
   futureCandles,
   INTERVALS,
+  MARKET_SYMBOLS,
+  validMarketSelection,
   randomSession,
   seconds,
   type Interval,
@@ -387,8 +389,12 @@ export default function TradingGame() {
     challengeDraft.startingBalance,
   );
   const draftTradeLimitValid = validTradeLimit(Number(draftTradeLimit));
+  const draftAssetsValid = validMarketSelection(draft.enabledMarkets);
   const draftSettingsValid =
-    draftBalanceValid && draftTradeLimitValid && draftChallengeValid;
+    draftBalanceValid &&
+    draftTradeLimitValid &&
+    draftChallengeValid &&
+    draftAssetsValid;
   const summarySaved = useRef(false);
   const hold = useRef<ReturnType<typeof createReplayTimer> | null>(null);
   const speedRef = useRef(speed);
@@ -571,6 +577,8 @@ export default function TradingGame() {
       const s = await randomSession(
         settingsRef.current.interval,
         setLoadMessage,
+        undefined,
+        settingsRef.current.enabledMarkets,
       );
       const last = s.candles[s.candles.length - 1];
       const source = {
@@ -2266,6 +2274,44 @@ export default function TradingGame() {
               ))}
             </select>
           </label>
+          <fieldset
+            className="asset-settings"
+            aria-invalid={!draftAssetsValid}
+            aria-describedby="asset-settings-help"
+          >
+            <legend className="field-label">
+              Assets <span>Applies on the next chart</span>
+            </legend>
+            <div className="asset-options">
+              {MARKET_SYMBOLS.map((symbol) => (
+                <label key={symbol} className="asset-option">
+                  <input
+                    type="checkbox"
+                    name="enabled-markets"
+                    value={symbol}
+                    checked={draft.enabledMarkets.includes(symbol)}
+                    onChange={(event) => {
+                      const checked = event.currentTarget.checked;
+                      setDraft((current) => ({
+                        ...current,
+                        enabledMarkets: MARKET_SYMBOLS.filter((market) =>
+                          market === symbol
+                            ? checked
+                            : current.enabledMarkets.includes(market),
+                        ),
+                      }));
+                    }}
+                  />
+                  {symbol}
+                </label>
+              ))}
+            </div>
+            <p id="asset-settings-help" className="input-help" role="status">
+              {draftAssetsValid
+                ? "New charts are randomly selected from enabled assets with sufficient history."
+                : "Select at least one asset."}
+            </p>
+          </fieldset>
           <label className="field-label">
             Order fill sound <span>Entry and exit executions</span>
             <select
