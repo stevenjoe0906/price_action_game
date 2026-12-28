@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { JSDOM } from "jsdom";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
@@ -217,12 +218,39 @@ test("Challenge settings synchronize both units, lock active rules, stop replay 
     assert.equal(bars(), 3);
     assert.equal(records().length, 2);
     assert.match(dialog().textContent!, /Challenge Mode/);
-    await click("All completed games", dialog());
+    assert.ok(dialog().classList.contains("statistics-modal"));
+    const scroll =
+      dialog().querySelector<HTMLDivElement>(".statistics-scroll")!;
+    assert.ok(dialog().querySelector(".modal-heading .statistics-back"));
+    assert.ok(scroll.querySelector(".summary-overview .summary-account"));
+    assert.ok(scroll.querySelector(".summary-overview .equity-chart"));
+    assert.ok(scroll.querySelector(".summary-trades[open]"));
+    assert.equal(scroll.querySelectorAll(".summary-table tbody tr").length, 1);
+    assert.ok(!dialog().textContent!.includes("All completed games"));
+    scroll.scrollTop = 500;
+    await click("Back", dialog());
+    assert.equal(scroll.scrollTop, 0, "Back returns to the top of the journal");
+    assert.equal(
+      doc.activeElement,
+      dialog(),
+      "Back keeps focus inside the modal",
+    );
+    assert.equal(dialog().querySelector(".statistics-back"), null);
     assert.equal(dialog().querySelectorAll(".history-list > button").length, 1);
+    scroll.scrollTop = 100;
+    await act(async () =>
+      dialog()
+        .querySelector<HTMLButtonElement>(".history-list > button")!
+        .click(),
+    );
+    assert.equal(scroll.scrollTop, 0, "opening a saved game starts at the top");
+    assert.ok(dialog().querySelector(".summary-trades[open]"));
+    await click("Back", dialog());
     await click("Classic", dialog());
     assert.equal(dialog().querySelectorAll(".history-list > button").length, 1);
     await click("Clear Statistics", dialog());
     assert.match(dialog().textContent!, /permanently deleted/);
+    assert.equal(dialog().classList.contains("statistics-modal"), false);
     await click("Cancel", dialog());
     assert.equal(records().length, 2);
     await closeDialog();
@@ -240,6 +268,16 @@ test("Challenge settings synchronize both units, lock active rules, stop replay 
       JSON.parse(localStorage.getItem("pa-settings")!).mode,
       "challenge",
     );
+    assert.ok(dialog().classList.contains("statistics-modal"));
+    await act(async () =>
+      dialog().querySelector<HTMLButtonElement>(".current-summary")!.click(),
+    );
+    assert.match(dialog().textContent!, /Your game, so far\./);
+    assert.ok(dialog().querySelector(".modal-heading .statistics-back"));
+    await click("Back", dialog());
+    assert.ok(dialog().querySelector(".current-summary"));
+    await closeDialog();
+    assert.equal(doc.querySelector('[role="dialog"]'), null);
   } finally {
     act(() => root.unmount());
     dom.window.close();
@@ -248,4 +286,32 @@ test("Challenge settings synchronize both units, lock active rules, stop replay 
       else Reflect.deleteProperty(globalThis, key);
     }
   }
+});
+
+// JSDOM exercises navigation and DOM state above but does not calculate browser layout.
+test("statistics window fills the floating backdrop and keeps its vertical scrolling in the content", () => {
+  const css = readFileSync(
+    new URL("../app/globals.css", import.meta.url),
+    "utf8",
+  );
+  const rule = (selector: string) => {
+    const start = css.lastIndexOf(`${selector} {`);
+    assert.notEqual(start, -1, selector);
+    return css.slice(start, css.indexOf("}", start));
+  };
+  const modal = rule(".modal.statistics-modal");
+  assert.match(modal, /width: 100%;/);
+  assert.match(modal, /height: 100%;/);
+  assert.match(modal, /max-height: 100%;/);
+  assert.match(modal, /overflow: hidden;/);
+  // The main scroll rule precedes the narrow-screen padding override.
+  assert.match(
+    css,
+    /\.statistics-scroll \{[^}]*flex: 1 1 auto;[^}]*overflow: auto;/s,
+  );
+  assert.match(rule(".statistics-modal .summary-table"), /max-height: none;/);
+  assert.match(
+    rule(".statistics-modal .summary-overview"),
+    /grid-template-columns: minmax\(0, 1\.15fr\) minmax\(0, 1fr\);/,
+  );
 });
