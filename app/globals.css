@@ -3655,3 +3655,110 @@ select {
   font-weight: 400;
   margin: 0 0 15px;
 }
+
+/* Give the practice journal its own viewport-sized floating window. Keep the
+   heading and navigation outside the scroll area so Back and Close stay visible. */
+.modal.statistics-modal {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  max-height: 100%;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+}
+.statistics-modal .modal-heading {
+  flex: 0 0 auto;
+  align-items: flex-start;
+  gap: 16px;
+  margin: 0;
+  padding: 20px 24px;
+  border-bottom: 1px solid var(--border);
+}
+.statistics-heading-text {
+  flex: 1;
+  min-width: 0;
+}
+.statistics-modal .statistics-back {
+  flex-shrink: 0;
+  padding: 6px 12px;
+}
+.statistics-modal .modal-heading .icon-button {
+  margin: 0;
+}
+.statistics-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 20px 24px 24px;
+}
+.statistics-modal .summary-overview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+.statistics-modal .summary-account {
+  min-width: 0;
+}
+.statistics-modal .summary-metrics {
+  grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr));
+  gap: 16px;
+}
+.statistics-modal .summary-top {
+  flex-wrap: wrap;
+  gap: 14px;
+}
+.statistics-modal .summary-metrics .detail {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.statistics-modal .equity-chart {
+  min-width: 0;
+  align-self: start;
+}
+.statistics-modal .equity-chart > div {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.statistics-modal .summary-table {
+  /* The window, not a short nested table panel, scrolls vertically. */
+  max-height: none;
+  overflow: auto;
+  overscroll-behavior: contain auto;
+}
+.statistics-modal .summary-trades summary {
+  padding: 8px 0;
+}
+@media (min-width: 1100px) {
+  .statistics-modal .summary-overview {
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    gap: 24px;
+    align-items: start;
+  }
+  .statistics-modal .summary-account .summary-mode {
+    margin-top: 0;
+  }
+}
+@media (max-width: 680px) {
+  .statistics-modal .modal-heading {
+    gap: 8px;
+    padding: 14px 12px;
+  }
+  .statistics-modal .statistics-back {
+    gap: 4px;
+    padding: 6px 8px;
+  }
+  .statistics-scroll {
+    padding: 16px 12px;
+  }
+  .statistics-modal .modal-heading h2 {
+    font-size: 1.25rem;
+  }
+  .statistics-modal .modal-heading p {
+    margin-top: 4px;
+    font-size: 0.8125rem;
+  }
+}
