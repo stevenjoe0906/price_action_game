@@ -65,6 +65,20 @@ const isAxisLine = (kind: Tool | undefined): kind is "trend" | "ray" =>
   kind === "trend" || kind === "ray";
 const singleAnchor = (kind: Tool) =>
   ["horizontal", "vertical", "text", "arrow-up", "arrow-down"].includes(kind);
+const defaultDrawingColor = (kind: DrawingKind): DrawingColor => {
+  switch (kind) {
+    case "text":
+      return "black";
+    case "arrow-up":
+      return "green";
+    case "arrow-down":
+      return "red";
+    case "highlight-rectangle":
+      return "amber";
+    default:
+      return "blue";
+  }
+};
 
 function placementPreview(drawing: Drawing, p: DrawingPoint): Drawing {
   if (singleAnchor(drawing.kind)) return { ...drawing, from: p, to: p };
@@ -175,7 +189,13 @@ export default function ChartDrawings({
   };
   const [snapTarget, setSnapTarget] = useState<DrawingPoint | null>(null);
   const [hidden, setHidden] = useState(false);
-  const [color, setColor] = useState<DrawingColor>("blue");
+  const [toolColors, setToolColors] = useState<
+    Partial<Record<DrawingKind, DrawingColor>>
+  >({});
+  const colorFor = (kind: DrawingKind) =>
+    toolColors[kind] ?? defaultDrawingColor(kind);
+  const rememberColor = (kind: DrawingKind, value: DrawingColor) =>
+    setToolColors((current) => ({ ...current, [kind]: value }));
   const [draft, setDraft] = useState<Drawing | null>(null);
   const [textEditor, setTextEditor] = useState<{
     drawing: Drawing;
@@ -411,10 +431,6 @@ export default function ChartDrawings({
   const choose = (value: Tool) => {
     cancel();
     setTool(value);
-    if (value === "arrow-up") setColor("green");
-    else if (value === "arrow-down") setColor("red");
-    else if (value === "text") setColor("black");
-    else if (value === "highlight-rectangle") setColor("amber");
     setHidden(false);
     if (value !== "cursor") {
       setSelected(null);
@@ -523,7 +539,7 @@ export default function ChartDrawings({
             kind: tool,
             from: p,
             to: p,
-            color,
+            color: colorFor(tool),
           };
       down.current = {
         x: event.clientX,
@@ -552,7 +568,7 @@ export default function ChartDrawings({
       kind: tool,
       from: p,
       to: p,
-      color,
+      color: colorFor(tool),
     };
     if (tool === "text") {
       setTextEditor({ drawing, isNew: true, value: "" });
@@ -807,14 +823,12 @@ export default function ChartDrawings({
     };
     setDragging(true);
     setSelected(drawing.id);
-    setColor(drawing.color);
     setEdit({ original: drawing, start: p, preview: drawing, handle });
     showMagnifier(event, magnifierEditPoint(drawing, drawing, handle, p, p));
   };
   const openText = (drawing: Drawing) => {
     cancel();
     setSelected(drawing.id);
-    setColor(drawing.color);
     setTextEditor({ drawing, isNew: false, value: drawing.text ?? "" });
     onInteract();
   };
@@ -828,13 +842,40 @@ export default function ChartDrawings({
         (original.text !== drawing.text || original.color !== drawing.color))
     )
       dispatch({ type: textEditor.isNew ? "add" : "update", drawing });
+    // Editing the wording of an older note must not change the Text tool's
+    // preference. Remember a color chosen in the editor only when saved.
+    if (textEditor.isNew || (original && original.color !== drawing.color))
+      rememberColor(drawing.kind, drawing.color);
     setSelected(drawing.id);
     setTextEditor(null);
     setTool("cursor");
   };
-  const selectedText = history.present.find(
-    (d) => d.id === selected && d.kind === "text",
-  );
+  const selectedDrawing = history.present.find((d) => d.id === selected);
+  const selectedText =
+    selectedDrawing?.kind === "text" ? selectedDrawing : null;
+  const activeColor =
+    textEditor?.drawing.color ??
+    (tool !== "cursor"
+      ? (draft?.color ?? colorFor(tool))
+      : (selectedDrawing?.color ?? null));
+  const changeColor = (value: DrawingColor) => {
+    if (textEditor) {
+      setTextEditor({
+        ...textEditor,
+        drawing: { ...textEditor.drawing, color: value },
+      });
+    } else if (tool !== "cursor") {
+      rememberColor(tool, value);
+      if (draft) setDraft({ ...draft, color: value });
+    } else if (selectedDrawing) {
+      rememberColor(selectedDrawing.kind, value);
+      if (selectedDrawing.color !== value)
+        dispatch({
+          type: "update",
+          drawing: { ...selectedDrawing, color: value },
+        });
+    }
+  };
   const editorPoint = textEditor && screen(textEditor.drawing.from);
   const all = [
     ...history.present.map((d) =>
@@ -1306,24 +1347,10 @@ export default function ChartDrawings({
               key={value}
               aria-label={`${value} drawing color`}
               title={`${value} drawing color`}
-              aria-pressed={color === value}
+              aria-pressed={activeColor === value}
+              disabled={activeColor === null}
               style={{ background: `var(--drawing-${value})` }}
-              onClick={() => {
-                setColor(value);
-                if (textEditor) {
-                  setTextEditor({
-                    ...textEditor,
-                    drawing: { ...textEditor.drawing, color: value },
-                  });
-                  return;
-                }
-                const drawing = history.present.find((d) => d.id === selected);
-                if (drawing)
-                  dispatch({
-                    type: "update",
-                    drawing: { ...drawing, color: value },
-                  });
-              }}
+              onClick={() => changeColor(value)}
             />
           ))}
         </div>
