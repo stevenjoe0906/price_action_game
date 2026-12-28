@@ -34,7 +34,16 @@ test("manual price panning starts immediately and independent gesture locks cann
   navigation.lock("order", true);
   navigation.lock("drawing", false);
   assert.equal(options.at(-1)?.handleScroll, false);
+  navigation.lock("gesture", true);
   navigation.lock("order", false);
+  assert.equal(options.at(-1)?.handleScale, false);
+  navigation.beginPan();
+  assert.equal(
+    manual,
+    1,
+    "Custom pinch owns navigation until both fingers lift",
+  );
+  navigation.lock("gesture", false);
   assert.deepEqual(options.at(-1), { handleScroll: true, handleScale: true });
   navigation.beginPan();
   assert.equal(manual, 2);
