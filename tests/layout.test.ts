@@ -167,8 +167,96 @@ test("execution information is read-only in Settings and absent from the normal 
     const classic = dialog.querySelector(
       '[aria-labelledby="classic-settings-title"]',
     )!;
-    assert.equal(challenge.parentElement, dialog);
-    assert.equal(classic.parentElement, dialog);
+    const categories = [
+      ...dialog.querySelectorAll<HTMLDetailsElement>(
+        ":scope > .settings-category",
+      ),
+    ];
+    const titles = () =>
+      categories.map(
+        (category) => category.querySelector("summary")!.textContent,
+      );
+    assert.deepEqual(titles(), ["Trade", "Chart", "Mode", "Appearance"]);
+    assert.ok(
+      categories.every((category) => !category.open),
+      "fold all categories by default",
+    );
+    assert.equal(challenge.closest(".settings-category"), categories[2]);
+    assert.equal(classic.closest(".settings-category"), categories[2]);
+    assert.deepEqual(
+      [...categories[2].querySelectorAll("h3")].map((h) => h.textContent),
+      ["Challenge", "Classic"],
+    );
+    const fieldLabels = (category: HTMLDetailsElement) =>
+      [
+        ...category.querySelectorAll(".settings-category-content .field-label"),
+      ].map((label) => label.firstChild?.textContent?.trim());
+    assert.deepEqual(fieldLabels(categories[0]), [
+      "Starting balance",
+      "Risk per trade",
+      "Order fill sound",
+    ]);
+    assert.deepEqual(fieldLabels(categories[1]), ["Candle interval", "Assets"]);
+    assert.deepEqual(fieldLabels(categories[3]), ["Theme", "Display size"]);
+    const toggle = (index: number) =>
+      act(() => categories[index].querySelector("summary")!.click());
+    toggle(0);
+    toggle(1);
+    assert.deepEqual(
+      categories.map((category) => category.open),
+      [true, true, false, false],
+    );
+    const balance =
+      categories[0].querySelector<HTMLInputElement>("#starting-balance")!;
+    const setBalance = (value: string) =>
+      act(() => {
+        Object.getOwnPropertyDescriptor(
+          dom.window.HTMLInputElement.prototype,
+          "value",
+        )!.set!.call(balance, value);
+        balance.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+      });
+    setBalance("9");
+    toggle(0);
+    toggle(1);
+    assert.ok(categories.every((category) => !category.open));
+    assert.match(
+      categories[0].querySelector("summary")!.textContent!,
+      /Check settings/,
+    );
+    const save = dialog.querySelector<HTMLButtonElement>(
+      "button.primary-button.full",
+    )!;
+    assert.equal(save.disabled, true);
+    const closeButton = dialog.querySelector<HTMLButtonElement>(
+      '[aria-label="Close dialog"]',
+    )!;
+    act(() => {
+      closeButton.focus();
+      dom.window.dispatchEvent(
+        new dom.window.KeyboardEvent("keydown", {
+          key: "Tab",
+          shiftKey: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    assert.equal(
+      doc.activeElement,
+      categories[3].querySelector("summary"),
+      "focus wraps to the last visible disclosure when Save is disabled",
+    );
+    toggle(0);
+    assert.equal(balance.value, "9", "collapsing retains unsaved edits");
+    setBalance("5000");
+    assert.equal(save.disabled, false);
+    assert.equal(categories[0].querySelector(".settings-category-error"), null);
+    toggle(0);
+    toggle(2);
+    assert.equal(categories[2].open, true);
+    toggle(3);
+    assert.equal(categories[3].open, true);
     assert.equal(dialog.querySelectorAll(".mode-settings").length, 2);
     assert.ok(classic.querySelector("#trade-count"));
     assert.ok(challenge.querySelector('input[aria-label="Max drawdown (%)"]'));
@@ -183,6 +271,19 @@ test("execution information is read-only in Settings and absent from the normal 
     );
     assert.equal(doc.querySelector('[role="dialog"]'), null);
     assert.ok(!doc.body.textContent!.includes(text));
+    act(() =>
+      doc.querySelector<HTMLButtonElement>('[aria-label="Settings"]')!.click(),
+    );
+    assert.equal(
+      doc.querySelectorAll(".settings-category[open]").length,
+      0,
+      "reopening resets all disclosures",
+    );
+    assert.equal(
+      doc.querySelector<HTMLInputElement>("#starting-balance")!.value,
+      "10000",
+      "discard unsaved edits on closing",
+    );
   } finally {
     act(() => root.unmount());
     dom.window.close();

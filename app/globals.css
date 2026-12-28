@@ -1157,6 +1157,55 @@ th:last-child {
   margin: -5px -5px 0 0;
   flex-shrink: 0;
 }
+/* Compact Settings disclosure rows; keep the whole title clickable. */
+.settings-category {
+  border-top: 1px solid var(--border);
+}
+.settings-category:last-of-type {
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 12px;
+}
+.settings-category > summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 46px;
+  padding: 8px 2px;
+  list-style: none;
+  cursor: pointer;
+  font-size: 0.9375rem;
+  font-weight: 400;
+  color: var(--text-secondary);
+}
+.settings-category > summary::-webkit-details-marker {
+  display: none;
+}
+.settings-category > summary::after {
+  content: "";
+  flex-shrink: 0;
+  width: 7px;
+  height: 7px;
+  margin-right: 5px;
+  border-right: 1.5px solid var(--muted);
+  border-bottom: 1.5px solid var(--muted);
+  transform: rotate(-45deg);
+}
+.settings-category[open] > summary::after {
+  transform: translateY(-2px) rotate(45deg);
+}
+.settings-category > summary:hover {
+  color: var(--text);
+}
+.settings-category-content {
+  padding: 10px 0 6px;
+}
+.settings-category > summary > span:first-child {
+  flex: 1;
+}
+.settings-category-error {
+  font-size: 0.8125rem;
+  color: var(--red);
+}
 .field-label {
   display: flex;
   flex-wrap: wrap;
@@ -1177,6 +1226,41 @@ th:last-child {
   padding: 11px 12px;
   margin-top: 2px;
   font-family: var(--mono);
+}
+/* Match the normal Settings rows, without a separate boxed section. */
+.asset-settings {
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.asset-settings > legend {
+  width: 100%;
+  padding: 0;
+  margin-bottom: 4px;
+}
+.asset-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(7.5rem, 100%), 1fr));
+  gap: 0 12px;
+  margin-bottom: 9px;
+}
+.asset-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  color: var(--text);
+  font-size: 0.9375rem;
+  cursor: pointer;
+}
+.asset-option input {
+  flex: 0 0 auto;
+  width: 1.15rem;
+  height: 1.15rem;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
 }
 .input-help {
   font-size: 0.875rem;
@@ -3539,7 +3623,7 @@ select {
   margin: 12px 0;
 }
 
-/* Independent mode-specific preferences appear alongside common settings. */
+/* Challenge and Classic retain independent fields inside Mode. */
 .mode-settings > h3 {
   font-size: 0.9375rem;
   color: var(--text-secondary);

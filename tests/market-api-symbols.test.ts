@@ -64,6 +64,23 @@ test("API startup respects each market's launch date and future replay keeps the
       /Not enough/,
     );
     assert.deepEqual(calls, []);
+    // BTC/ETH could supply daily history, but never silently override the selection.
+    await assert.rejects(
+      randomSession("1d", undefined, undefined, ["SPYUSDT", "XAUUSDT"]),
+      /selected assets/,
+    );
+    assert.deepEqual(calls, []);
+    assert.equal(
+      (await randomSession("1d", undefined, undefined, ["BTCUSDT", "QQQUSDT"]))
+        .symbol,
+      "BTCUSDT",
+    );
+    assert.deepEqual(calls.splice(0), ["BTCUSDT"]);
+    assert.equal(
+      (await randomSession("5m", undefined, undefined, ["XAGUSDT"])).symbol,
+      "XAGUSDT",
+    );
+    assert.deepEqual(calls.splice(0), ["XAGUSDT"]);
   } finally {
     globalThis.fetch = original;
     Math.random = random;

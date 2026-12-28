@@ -7,7 +7,14 @@ import {
   type ChallengeRules,
   type ChallengeOutcome,
 } from "./challenge";
-import { INTERVALS, type Interval } from "./market";
+import {
+  INTERVALS,
+  MARKET_SYMBOLS,
+  normalizeMarketSelection,
+  validMarketSelection,
+  type Interval,
+  type MarketSymbol,
+} from "./market";
 import type { Theme } from "./theme";
 import {
   INITIAL_BALANCE,
@@ -37,6 +44,7 @@ export type Settings = {
   startingBalance: number;
   risk: number;
   interval: Interval;
+  enabledMarkets: MarketSymbol[];
   displaySize: DisplaySize;
   theme: Theme;
   fillSound: boolean;
@@ -80,6 +88,7 @@ export const defaults: Settings = {
   startingBalance: INITIAL_BALANCE,
   risk: 1,
   interval: "5m",
+  enabledMarkets: [...MARKET_SYMBOLS],
   displaySize: "comfortable",
   theme: "dark",
   fillSound: true,
@@ -121,6 +130,7 @@ export function loadSettings(): Settings {
       maxDrawdownPercent: s.challenge?.maxDrawdownPercent,
       targetProfitPercent: s.challenge?.targetProfitPercent,
     };
+    const enabledMarkets = normalizeMarketSelection(s.enabledMarkets);
     return {
       mode,
       startingBalance,
@@ -130,6 +140,9 @@ export function loadSettings(): Settings {
         : { ...defaults.challenge },
       risk: s.risk,
       interval: s.interval,
+      enabledMarkets: enabledMarkets.length
+        ? enabledMarkets
+        : [...MARKET_SYMBOLS],
       theme:
         s.theme === "light" || s.theme === "dark" ? s.theme : defaults.theme,
       fillSound:
@@ -163,6 +176,8 @@ export function loadSummaries(): Summary[] {
   }
 }
 export function saveSettings(s: Settings) {
+  if (!validMarketSelection(s.enabledMarkets))
+    throw new Error("Select at least one supported asset in Settings.");
   if (!validStartingBalance(s.startingBalance))
     throw new Error(
       "Starting balance must be a whole number from 10 to 100,000 USDT.",
