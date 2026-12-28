@@ -314,6 +314,124 @@ test("double-click and double-tap edit existing text through the captured pointe
   }
 });
 
+test("drawing tools have independent defaults and remember only their own explicitly chosen colors", async () => {
+  const ui = await setup();
+  try {
+    const palette = (color: string) => ui.button(`${color} drawing color`);
+    const active = (color: string) =>
+      assert.equal(palette(color).getAttribute("aria-pressed"), "true");
+    const drawnColor = (shape: Element, color: string) =>
+      assert.ok(shape.getAttribute("style")?.includes(`--drawing-${color}`));
+    const clickAnchor = (x: number, y: number, touch = false) => {
+      ui.pointer(ui.svg, "pointerdown", x, y, 1, touch ? "touch" : "mouse");
+      ui.pointer(ui.svg, "pointerup", x, y, 1, touch ? "touch" : "mouse");
+    };
+    const selected = (kind: string) => {
+      const shape = ui.host.querySelector(
+        `.drawing-shape.selected[data-kind="${kind}"]`,
+      );
+      assert.ok(shape, kind);
+      return shape;
+    };
+    const place = (name: string, kind: string, color: string, anchors = 2) => {
+      ui.click(name);
+      active(color);
+      clickAnchor(100, 100);
+      if (kind === "text") {
+        ui.typeText("Chart note");
+        ui.click("Save text");
+      } else {
+        if (anchors > 1) clickAnchor(220, 180);
+        if (anchors > 2) clickAnchor(170, 140);
+      }
+      const shape = selected(kind);
+      drawnColor(shape, color);
+      return shape;
+    };
+
+    const blueTrendline = place("Trendline", "trend", "blue");
+    const blackText = place("Text", "text", "black", 1);
+    place("Trendline", "trend", "blue");
+    for (const [name, kind, color, anchors] of [
+      ["Ray", "ray", "blue", 2],
+      ["Rectangle", "rectangle", "blue", 2],
+      ["Filled rectangle", "highlight-rectangle", "amber", 2],
+      ["Horizontal line", "horizontal", "blue", 1],
+      ["Vertical line", "vertical", "blue", 1],
+      ["Fibonacci retracement", "fib", "blue", 2],
+      ["Trend-Based Fib Extension", "fib-extension", "blue", 3],
+      ["Gann Box", "gann-box", "blue", 2],
+      ["Price range / percentage ruler", "measure", "blue", 2],
+      ["Arrow Up", "arrow-up", "green", 1],
+      ["Arrow Down", "arrow-down", "red", 1],
+    ] as const)
+      place(name, kind, color, anchors);
+
+    ui.click("Trendline");
+    ui.click("red drawing color");
+    clickAnchor(100, 120);
+    clickAnchor(230, 200);
+    drawnColor(selected("trend"), "red");
+    ui.click("Ray");
+    active("blue");
+    clickAnchor(100, 160);
+    ui.click("green drawing color");
+    drawnColor(selected("ray"), "green"); // update the in-progress draft
+    clickAnchor(240, 200);
+    drawnColor(selected("ray"), "green");
+    place("Trendline", "trend", "red");
+    place("Ray", "ray", "green");
+    place("Rectangle", "rectangle", "blue");
+
+    // Selecting an older blue line shows its color but does not change the
+    // last explicit preference for new trendlines.
+    ui.pointer(blueTrendline, "pointerdown", 160, 140);
+    ui.pointer(ui.svg, "pointerup", 160, 140);
+    active("blue");
+    place("Trendline", "trend", "red");
+    ui.pointer(blueTrendline, "pointerdown", 160, 140);
+    ui.pointer(ui.svg, "pointerup", 160, 140);
+    ui.click("amber drawing color");
+    drawnColor(blueTrendline, "amber");
+    place("Trendline", "trend", "amber");
+    place("Ray", "ray", "green");
+
+    // A canceled color edit must not change either the drawing or its tool.
+    ui.pointer(blackText, "pointerdown", 130, 110);
+    ui.pointer(ui.svg, "pointerup", 130, 110);
+    ui.click("Edit text");
+    ui.click("green drawing color");
+    ui.click("Cancel text");
+    drawnColor(blackText, "black");
+    ui.click("Text");
+    active("black");
+    clickAnchor(300, 150);
+    ui.typeText("Custom note");
+    ui.click("accent drawing color");
+    ui.click("Save text");
+    drawnColor(selected("text"), "accent");
+    ui.pointer(blackText, "pointerdown", 130, 110, 1, "mouse", 3000);
+    ui.pointer(ui.svg, "pointerup", 130, 110, 1, "mouse", 3020);
+    ui.click("Edit text");
+    ui.typeText("Changed wording");
+    ui.click("Save text");
+    drawnColor(blackText, "black");
+    place("Text", "text", "accent", 1);
+    place("Horizontal line", "horizontal", "blue", 1);
+
+    ui.click("Arrow Up");
+    active("green");
+    ui.click("amber drawing color");
+    clickAnchor(250, 200, true);
+    drawnColor(selected("arrow-up"), "amber");
+    place("Arrow Down", "arrow-down", "red", 1);
+    place("Arrow Up", "arrow-up", "amber", 1);
+    place("Filled rectangle", "highlight-rectangle", "amber");
+  } finally {
+    ui.close();
+  }
+});
+
 test("arrow markers have a single OHLC-snapped anchor and support move/hide/delete/undo", async () => {
   const ui = await setup();
   try {
