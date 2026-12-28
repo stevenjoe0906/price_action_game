@@ -1,5 +1,6 @@
 "use client";
 import {
+  Fragment,
   useEffect,
   useReducer,
   useRef,
@@ -59,6 +60,8 @@ type Props = {
 type Tool = "cursor" | DrawingKind;
 const TOUCH_SWIPE_DISTANCE = 8;
 const TOUCH_MENU_GUARD_MS = 1000;
+const isAxisLine = (kind: Tool | undefined): kind is "trend" | "ray" =>
+  kind === "trend" || kind === "ray";
 const singleAnchor = (kind: Tool) =>
   ["horizontal", "vertical", "text", "arrow-up", "arrow-down"].includes(kind);
 
@@ -153,6 +156,8 @@ export default function ChartDrawings({
   const [history, dispatch] = useReducer(drawingHistory, emptyDrawings);
   const [tool, setTool] = useState<Tool>("cursor");
   const [selected, setSelected] = useState<string | null>(null);
+  const [horizontalLock, setHorizontalLock] = useState(false);
+  const horizontalLockRef = useRef(false);
   const [magnet, setMagnet] = useState<MagnetMode>("off");
   const currentMagnet = useRef<MagnetMode>("off");
   const magnetChosen = useRef(false);
@@ -233,8 +238,8 @@ export default function ChartDrawings({
       return null;
     const raw = { logical, price };
     if (!snap) return raw;
-    return draft?.kind === "trend"
-      ? trendPoint(draft.from, raw, event)
+    return draft && isAxisLine(draft.kind)
+      ? linePoint(draft.kind, draft.from, raw, event)
       : snapped(raw, event);
   };
   const snapped = (raw: DrawingPoint, event: PointerPosition) => {
@@ -263,20 +268,31 @@ export default function ChartDrawings({
       y = series?.priceToCoordinate(p.price);
     return x == null || y == null ? null : { x, y };
   };
-  const trendPoint = (
+  const linePoint = (
+    kind: "trend" | "ray",
     anchor: DrawingPoint,
     raw: DrawingPoint,
     event: PointerPosition,
   ) => {
     const target = snapped(raw, event);
-    if (!event.shiftKey) return target;
-    const a = screen(anchor),
-      b = screen(raw);
-    if (!a || !b) return target;
-    const constrained =
-      Math.abs(b.x - a.x) >= Math.abs(b.y - a.y)
-        ? { ...target, price: anchor.price }
-        : { ...target, logical: anchor.logical };
+    const horizontal =
+      horizontalLockRef.current || (kind === "ray" && event.shiftKey);
+    if (!horizontal && !event.shiftKey) return target;
+    let constrained: DrawingPoint;
+    if (horizontal) {
+      // The toolbar lock and Shift on a ray always fix the price, even for
+      // near-vertical finger movement. The direction of the ray stays free.
+      constrained = { ...target, price: anchor.price };
+    } else {
+      const a = screen(anchor),
+        b = screen(raw);
+      if (!a || !b) return target;
+      // Preserve the existing closest-axis Shift behavior for trendlines.
+      constrained =
+        Math.abs(b.x - a.x) >= Math.abs(b.y - a.y)
+          ? { ...target, price: anchor.price }
+          : { ...target, logical: anchor.logical };
+    }
     // Axis locking takes precedence over OHLC attraction; keep the ring truthful.
     if (
       constrained.logical !== target.logical ||
@@ -557,8 +573,9 @@ export default function ChartDrawings({
       price: original.price + (p.price - current.start.price),
     };
     const target =
-      current.original.kind === "trend" && current.handle !== "move"
-        ? trendPoint(
+      isAxisLine(current.original.kind) && current.handle !== "move"
+        ? linePoint(
+            current.original.kind,
             current.original[handle === "from" ? "to" : "from"],
             raw,
             event,
@@ -591,6 +608,16 @@ export default function ChartDrawings({
       showMagnifier(event, p);
     }
   };
+  const axisPreviewActive = () =>
+    isAxisLine(draft?.kind) ||
+    (!!edit && isAxisLine(edit.original.kind) && edit.handle !== "move");
+  const toggleHorizontalLock = () => {
+    const next = !horizontalLockRef.current;
+    horizontalLockRef.current = next;
+    setHorizontalLock(next);
+    if (lastPointer.current && axisPreviewActive())
+      updatePreview(lastPointer.current);
+  };
   const move = (event: ReactPointerEvent<SVGSVGElement>) => {
     if (tool === "cursor" && !edit) return;
     if (event.pointerType === "touch" && !down.current) return;
@@ -608,19 +635,15 @@ export default function ChartDrawings({
         event.target.isContentEditable)
     )
       return;
-    if (
-      draft?.kind !== "trend" &&
-      !(edit?.original.kind === "trend" && edit.handle !== "move")
-    )
-      return;
-    updatePreview({
-      clientX: lastPointer.current.clientX,
-      clientY: lastPointer.current.clientY,
+    if (!axisPreviewActive()) return;
+    const next = {
+      ...lastPointer.current,
       ctrlKey: event.ctrlKey,
       metaKey: event.metaKey,
       shiftKey: event.type === "keydown",
-      pointerType: lastPointer.current.pointerType,
-    });
+    };
+    lastPointer.current = next;
+    updatePreview(next);
   };
   const up = (event: ReactPointerEvent<SVGSVGElement>) => {
     if (!down.current || event.pointerId !== down.current.pointer) return;
@@ -1090,16 +1113,53 @@ export default function ChartDrawings({
         onInteract={onInteract}
       >
         {tools.map((t) => (
-          <button
-            key={t.id}
-            className={tool === t.id ? "active" : ""}
-            aria-pressed={tool === t.id}
-            aria-label={t.name}
-            title={t.name}
-            onClick={() => choose(t.id)}
-          >
-            <Glyph path={t.path} filled={t.id === "highlight-rectangle"} />
-          </button>
+          <Fragment key={t.id}>
+            <button
+              className={tool === t.id ? "active" : ""}
+              aria-pressed={tool === t.id}
+              aria-label={t.name}
+              title={t.name}
+              onClick={() => choose(t.id)}
+            >
+              <Glyph path={t.path} filled={t.id === "highlight-rectangle"} />
+            </button>
+            {t.id === "ray" && (
+              <button
+                type="button"
+                className={`drawing-horizontal-lock${horizontalLock ? " active" : ""}`}
+                aria-label="Horizontal lock"
+                aria-pressed={horizontalLock}
+                title={
+                  horizontalLock
+                    ? "Unlock horizontal drawing"
+                    : "Lock trendlines and rays horizontally"
+                }
+                onClick={toggleHorizontalLock}
+              >
+                <span>H</span>
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.25"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <rect x="3.5" y="7" width="9" height="7" rx="1.2" />
+                  <path
+                    d={
+                      horizontalLock
+                        ? "M5.5 7V4.5a2.5 2.5 0 0 1 5 0V7"
+                        : "M5.5 7V4.5a2.5 2.5 0 0 1 5 0"
+                    }
+                  />
+                </svg>
+              </button>
+            )}
+          </Fragment>
         ))}
         <DrawingMagnetMenu mode={magnet} onChange={changeMagnet} />
         <div className="drawing-divider" />
@@ -1360,8 +1420,14 @@ export default function ChartDrawings({
                 ? "click or tap the endpoint"
                 : "click or tap the first point (swipe on touch)"}{" "}
           <span>
-            {tool === "trend" ? "Hold Shift: horizontal / vertical · " : ""}Esc
-            to cancel
+            {isAxisLine(tool)
+              ? horizontalLock
+                ? "H lock on · "
+                : tool === "trend"
+                  ? "Hold Shift: horizontal / vertical · H: horizontal · "
+                  : "Hold Shift or tap H: horizontal · "
+              : ""}
+            Esc to cancel
           </span>
         </div>
       )}

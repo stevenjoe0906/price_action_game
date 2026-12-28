@@ -779,6 +779,52 @@ test("drawing toolbar places, previews, edits, hides, deletes, undoes, and measu
     assert.ok(Math.abs(lineCoordinate("y2") - 300) < 1e-8);
     series.priceToCoordinate = project;
     series.coordinateToPrice = inverse;
+    // Shift on a ray always locks the price, even when the pointer moves
+    // primarily vertically. Both keyboard transitions update a stationary draft.
+    click("Ray");
+    pointer(svg, "pointerdown", 100, 100);
+    pointer(svg, "pointerup", 100, 100);
+    pointer(svg, "pointermove", 140, 290);
+    assert.notEqual(lineCoordinate("y2"), 100);
+    shift("keydown");
+    assert.equal(lineCoordinate("x2"), 600);
+    assert.equal(lineCoordinate("y2"), 100);
+    shift("keyup");
+    assert.notEqual(lineCoordinate("y2"), 100);
+    shift("keydown");
+    pointer(svg, "pointerdown", 140, 290, 1, { shiftKey: true });
+    pointer(svg, "pointerup", 140, 290, 1, { shiftKey: true });
+    assert.equal(endpoint("to").getAttribute("cx"), "140");
+    assert.equal(endpoint("to").getAttribute("cy"), "100");
+    shift("keyup");
+    // Shift also keeps a ray horizontal when resizing in the opposite direction.
+    pointer(endpoint("to"), "pointerdown", 140, 100);
+    pointer(svg, "pointermove", 50, 300, 1, { shiftKey: true });
+    pointer(svg, "pointerup", 50, 300, 1, { shiftKey: true });
+    assert.equal(lineCoordinate("x1"), 100);
+    assert.equal(lineCoordinate("x2"), 0);
+    assert.equal(lineCoordinate("y1"), 100);
+    assert.equal(lineCoordinate("y2"), 100);
+    // The toolbar lock updates a stationary preview and toggles off to freely
+    // place the endpoint again (without a stale Shift state).
+    click("Trendline");
+    pointer(svg, "pointerdown", 100, 100);
+    pointer(svg, "pointerup", 100, 100);
+    pointer(svg, "pointermove", 140, 250);
+    click("Horizontal lock");
+    assert.equal(
+      button("Horizontal lock").getAttribute("aria-pressed"),
+      "true",
+    );
+    assert.equal(lineCoordinate("y2"), 100);
+    click("Horizontal lock");
+    assert.equal(
+      button("Horizontal lock").getAttribute("aria-pressed"),
+      "false",
+    );
+    assert.equal(lineCoordinate("y2"), 250);
+    pointer(svg, "pointerdown", 140, 250);
+    pointer(svg, "pointerup", 140, 250);
     // Touch taps still place individual anchors, and the second held tap can be
     // moved with the magnifier before release.
     setMode("off");
@@ -837,6 +883,57 @@ test("drawing toolbar places, previews, edits, hides, deletes, undoes, and measu
       assert.equal(Number(touchLine.getAttribute("x2")), x);
       assert.equal(Number(touchLine.getAttribute("y2")), y);
     }
+    setMode("off");
+    // Touch users can force horizontal trendlines even when strong magnet
+    // would otherwise pull the endpoint to a different OHLC.
+    setMode("strong");
+    click("Trendline");
+    click("Horizontal lock");
+    touch(svg, "pointerdown", 100, 101);
+    touch(svg, "pointermove", 120, 378);
+    assert.deepEqual(focus(), [120, 100]);
+    assert.equal(lineCoordinate("y2"), 100);
+    assert.equal(
+      host.querySelector(".drawing-snap-target"),
+      null,
+      "Do not show a false snap ring",
+    );
+    touch(svg, "pointerup", 120, 378);
+    assert.ok(!svg.classList.contains("is-placing"));
+    assert.equal(lineCoordinate("x2"), 120);
+    assert.equal(lineCoordinate("y2"), 100);
+    assert.equal(
+      button("Horizontal lock").getAttribute("aria-pressed"),
+      "true",
+      "The lock stays enabled until toggled off",
+    );
+    click("Horizontal lock");
+    // Enable H after placing the first ray anchor using a tap. The leftward
+    // ray locks to that candle's close even while the finger is near the high.
+    click("Ray");
+    touch(svg, "pointerdown", 200, 302);
+    touch(svg, "pointerup", 200, 302);
+    click("Horizontal lock");
+    touch(svg, "pointerdown", 150, 102);
+    assert.deepEqual(focus(), [150, 300]);
+    touch(svg, "pointerup", 150, 102);
+    assert.equal(lineCoordinate("x1"), 200);
+    assert.equal(lineCoordinate("x2"), 0);
+    assert.equal(lineCoordinate("y1"), 300);
+    assert.equal(lineCoordinate("y2"), 300);
+    // Endpoint resizing respects H on touch without changing the ray origin.
+    touch(endpoint("to"), "pointerdown", 150, 300);
+    touch(svg, "pointermove", 250, 120);
+    assert.deepEqual(focus(), [250, 300]);
+    touch(svg, "pointerup", 250, 120);
+    assert.equal(lineCoordinate("x1"), 200);
+    assert.equal(lineCoordinate("x2"), 600);
+    assert.equal(lineCoordinate("y2"), 300);
+    click("Horizontal lock");
+    assert.equal(
+      button("Horizontal lock").getAttribute("aria-pressed"),
+      "false",
+    );
     setMode("off");
     click("Trend-Based Fib Extension");
     touch(svg, "pointerdown", 100, 300);

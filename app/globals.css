@@ -2080,6 +2080,16 @@ select {
   background: transparent;
   padding: 5px;
 }
+.drawing-toolbar-tools > .drawing-horizontal-lock {
+  width: 44px;
+  min-width: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  font-size: 0.875rem;
+  padding: 4px;
+}
 .drawing-toolbar-handle {
   width: 20px;
   padding: 2px;

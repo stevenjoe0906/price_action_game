@@ -43,7 +43,10 @@ export default function DrawingMagnifier({
   )
     return null;
   const { size, left, top } = placement;
-  const center = size / 2;
+  const labelHeight = size >= 110 ? 20 : 0;
+  const plotHeight = size - labelHeight;
+  const centerX = size / 2;
+  const centerY = plotHeight / 2;
   const palette = CHART_THEMES[theme];
   const bars = magnifierCandles(candles, focus, size, logicalAt, screen);
   return (
@@ -62,70 +65,71 @@ export default function DrawingMagnifier({
       data-focus-x={focus.x}
       data-focus-y={focus.y}
     >
-      <g
-        transform={`translate(${center} ${center}) scale(${MAGNIFIER_ZOOM}) translate(${-focus.x} ${-focus.y})`}
+      <svg
+        className="drawing-magnifier-plot"
+        width={size}
+        height={plotHeight}
+        viewBox={`0 0 ${size} ${plotHeight}`}
+        overflow="hidden"
       >
-        {bars.map((bar) => (
-          <g
-            key={bar.index}
-            fill={bar.rising ? palette.up : palette.down}
-            stroke={bar.rising ? palette.up : palette.down}
-          >
-            <line
-              x1={bar.x}
-              x2={bar.x}
-              y1={bar.high}
-              y2={bar.low}
-              strokeWidth={1}
-            />
-            <rect
-              x={bar.x - bar.width / 2}
-              y={bar.bodyTop}
-              width={bar.width}
-              height={bar.bodyHeight}
-              stroke="none"
-            />
-          </g>
-        ))}
-      </g>
-      <g stroke={palette.background} strokeWidth={3} fill="none">
-        <path d={`M0 ${center}H${size} M${center} 0V${size}`} />
-      </g>
-      <path
-        d={`M0 ${center}H${size} M${center} 0V${size}`}
-        fill="none"
-        stroke={palette.text}
-        strokeWidth={1}
-        strokeDasharray="4 3"
-      />
-      <circle
-        cx={center}
-        cy={center}
-        r={5}
-        stroke={palette.background}
-        strokeWidth={3}
-        fill="none"
-      />
-      <circle
-        cx={center}
-        cy={center}
-        r={5}
-        stroke={palette.accent}
-        strokeWidth={1.5}
-        fill="none"
-      />
-      {size >= 110 && (
+        {/* Guides must be painted below the candles. An opaque vertical
+            guide at the snapped x-coordinate would cover the entire wick. */}
+        <g className="drawing-magnifier-guides" fill="none">
+          <path
+            d={`M0 ${centerY}H${size} M${centerX} 0V${plotHeight}`}
+            stroke={palette.text}
+            strokeWidth={1}
+            strokeDasharray="4 3"
+            opacity={0.75}
+          />
+          <circle
+            cx={centerX}
+            cy={centerY}
+            r={6}
+            stroke={palette.accent}
+            strokeWidth={1.5}
+          />
+        </g>
+        <g
+          className="drawing-magnifier-candles"
+          transform={`translate(${centerX} ${centerY}) scale(${MAGNIFIER_ZOOM}) translate(${-focus.x} ${-focus.y})`}
+        >
+          {bars.map((bar) => (
+            <g
+              key={bar.index}
+              fill={bar.rising ? palette.up : palette.down}
+              stroke={bar.rising ? palette.up : palette.down}
+            >
+              <line
+                x1={bar.x}
+                x2={bar.x}
+                y1={bar.high}
+                y2={bar.low}
+                strokeWidth={1}
+              />
+              <rect
+                x={bar.x - bar.width / 2}
+                y={bar.bodyTop}
+                width={bar.width}
+                height={bar.bodyHeight}
+                stroke="none"
+              />
+            </g>
+          ))}
+        </g>
+      </svg>
+      {labelHeight > 0 && (
         <>
           <rect
             x={0}
-            y={size - 20}
+            y={plotHeight}
             width={size}
-            height={20}
+            height={labelHeight}
             fill={palette.background}
-            fillOpacity={0.94}
+            stroke="none"
           />
           <text
-            x={center}
+            x={centerX}
             y={size - 6}
             fontSize={12}
             fontFamily="monospace"

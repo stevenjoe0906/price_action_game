@@ -1,5 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { JSDOM } from "jsdom";
+import DrawingMagnifier from "../components/DrawingMagnifier";
 import {
   magnifierPlacement,
   magnifierCandles,
@@ -123,4 +127,56 @@ test("magnifier follows Gann mixed corners and translated grab points", () => {
     ),
     { logical: 12, price: 97 },
   );
+});
+
+test("magnifier guides never cover candle wicks at snapped highs or lows, and price label has its own strip", () => {
+  const candles = [
+    { open: 103, high: 105, low: 101, close: 102 },
+    { open: 104, high: 106, low: 100, close: 103 },
+  ];
+  for (const [theme, price] of [
+    ["dark", 106],
+    ["light", 100],
+  ] as const) {
+    const markup = renderToStaticMarkup(
+      createElement(DrawingMagnifier, {
+        pane: { width: 600, height: 400 },
+        finger: { x: 100, y: 200 },
+        point: { logical: 1, price },
+        candles,
+        screen: ({ logical, price }) => ({
+          x: logical * 10,
+          y: (110 - price) * 10,
+        }),
+        logicalAt: (x) => x / 10,
+        theme,
+        revealFactor: null,
+      }),
+    );
+    const doc = new JSDOM(markup).window.document;
+    const plot = doc.querySelector(".drawing-magnifier-plot")!;
+    const guides = doc.querySelector(".drawing-magnifier-guides")!;
+    const bars = doc.querySelector(".drawing-magnifier-candles")!;
+    assert.equal(plot.firstElementChild, guides);
+    assert.equal(
+      plot.lastElementChild,
+      bars,
+      "Candles are painted on top of all guides",
+    );
+    const wick = bars.querySelector('line[x1="10"]')!;
+    assert.equal(wick.getAttribute("y1"), "40");
+    assert.equal(wick.getAttribute("y2"), "100");
+    assert.equal(
+      bars.getAttribute("transform"),
+      `translate(74 64) scale(3) translate(-10 ${-(110 - price) * 10})`,
+    );
+    const footer = plot.nextElementSibling!;
+    assert.equal(footer.tagName, "rect");
+    assert.equal(footer.getAttribute("y"), plot.getAttribute("height"));
+    assert.equal(
+      doc.querySelector(".drawing-magnifier > text")?.textContent,
+      price.toFixed(4),
+    );
+    doc.defaultView?.close();
+  }
 });
