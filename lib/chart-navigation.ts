@@ -1,9 +1,12 @@
 import type { IChartApi } from "lightweight-charts";
 
 export function createChartNavigation(getChart: () => IChartApi | null) {
-  const locks = new Set<"drawing" | "order" | "inspection">();
+  const locks = new Set<"drawing" | "order" | "inspection" | "gesture">();
   return {
-    lock(kind: "drawing" | "order" | "inspection", enabled: boolean) {
+    lock(
+      kind: "drawing" | "order" | "inspection" | "gesture",
+      enabled: boolean,
+    ) {
       if (enabled) locks.add(kind);
       else locks.delete(kind);
       getChart()?.applyOptions({

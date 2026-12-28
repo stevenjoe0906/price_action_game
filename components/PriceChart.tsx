@@ -143,7 +143,16 @@ export default function PriceChart({
     navigation.current?.lock("inspection", locked);
     if (locked) callbacks.current.onDragStart();
   }, []);
+  const gestureNavigation = useCallback((active: boolean) => {
+    navigation.current?.lock("gesture", active);
+    if (active) callbacks.current.onDragStart();
+  }, []);
   const [revision, redraw] = useState(0);
+  const scheduleChartRedraw = useRef<() => void>(() => {});
+  const gestureViewportChanged = useCallback(
+    () => scheduleChartRedraw.current(),
+    [],
+  );
   const [dragging, setDragging] = useState<LinePreview | null>(null);
   const renderedLines = useMemo(
     () => withPositionProtectionPreview(lines, dragging, CHART_THEMES[theme]),
@@ -213,6 +222,9 @@ export default function PriceChart({
     };
     const chart = createChart(container.current, {
       autoSize: true,
+      // Do not let native inertial scrolling resume after a one-finger drag
+      // transitions into a custom two-finger transform.
+      kineticScroll: { touch: false, mouse: false },
       trackingMode: { exitMode: TrackingModeExitMode.OnTouchEnd },
       layout: {
         background: { type: ColorType.Solid, color: "#101619" },
@@ -290,6 +302,7 @@ export default function PriceChart({
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => redraw((n) => n + 1));
     };
+    scheduleChartRedraw.current = update;
     const pan = (event: PointerEvent) => {
       if (event.buttons && !drag.current?.active) update();
     };
@@ -308,6 +321,7 @@ export default function PriceChart({
     node.addEventListener("pointermove", pan);
     return () => {
       cancelAnimationFrame(frame);
+      scheduleChartRedraw.current = () => {};
       observer.disconnect();
       node.removeEventListener("pointerup", update);
       node.removeEventListener("wheel", update);
@@ -770,6 +784,8 @@ export default function PriceChart({
           blocked={drawingLocked || dragging !== null || context !== null}
           hidePriceGuide={dragging !== null}
           onInspectionChange={inspectNavigation}
+          onTwoFingerChange={gestureNavigation}
+          onTwoFingerViewportChange={gestureViewportChanged}
         />
         <div
           className="chart-watermark"

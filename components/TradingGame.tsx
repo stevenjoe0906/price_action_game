@@ -2213,6 +2213,11 @@ export default function TradingGame() {
               panning. On a computer, the crosshair follows the mouse.
             </p>
             <p>
+              Pinch or spread two fingers on the price plot to zoom time and
+              price together. Slide both fingers to pan in any direction. A
+              two-finger gesture exits crosshair inspection.
+            </p>
+            <p>
               {game?.status === "chart-ended"
                 ? "Chart complete · no more candles revealed"
                 : game?.status === "finished"

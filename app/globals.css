@@ -466,6 +466,8 @@ h1 > span {
 .chart-canvas {
   height: 100%;
   width: 100%;
+  /* Price-chart touch gestures are handled by the chart, not page zoom. */
+  touch-action: none;
 }
 .chart-watermark {
   position: absolute;
