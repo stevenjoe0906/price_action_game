@@ -2,6 +2,7 @@
 import {
   Fragment,
   useEffect,
+  useLayoutEffect,
   useReducer,
   useRef,
   useState,
@@ -21,6 +22,7 @@ import {
   moveDrawing,
   rayEnd,
   type Drawing,
+  type DrawingHistory,
   type DrawingColor,
   type DrawingKind,
   type DrawingHandle,
@@ -56,6 +58,8 @@ type Props = {
   onInteract: () => void;
   contextOpen?: boolean;
   onNavigationLock?: (locked: boolean) => void;
+  initialHistory?: DrawingHistory;
+  onHistoryChange?: (history: DrawingHistory) => void;
 };
 type Tool = "cursor" | DrawingKind;
 const TOUCH_SWIPE_DISTANCE = 8;
@@ -167,8 +171,13 @@ export default function ChartDrawings({
   onInteract,
   contextOpen = false,
   onNavigationLock,
+  initialHistory = emptyDrawings,
+  onHistoryChange,
 }: Props) {
-  const [history, dispatch] = useReducer(drawingHistory, emptyDrawings);
+  const [history, dispatch] = useReducer(drawingHistory, initialHistory);
+  // Capture completed annotations and undo/redo history before the next paint.
+  // Uncommitted placement and text-entry drafts are intentionally excluded.
+  useLayoutEffect(() => onHistoryChange?.(history), [history, onHistoryChange]);
   const [tool, setTool] = useState<Tool>("cursor");
   const [selected, setSelected] = useState<string | null>(null);
   const [horizontalLock, setHorizontalLock] = useState(false);
@@ -233,7 +242,21 @@ export default function ChartDrawings({
       point: target,
     });
   };
-  const nextId = useRef(1);
+  const nextId = useRef(0);
+  if (!nextId.current) {
+    let highest = 0;
+    for (const list of [
+      ...initialHistory.past,
+      initialHistory.present,
+      ...initialHistory.future,
+    ]) {
+      for (const drawing of list) {
+        const number = Number(drawing.id.match(/^drawing-(\d+)$/)?.[1]);
+        if (Number.isSafeInteger(number)) highest = Math.max(highest, number);
+      }
+    }
+    nextId.current = highest + 1;
+  }
   const lastPointer = useRef<PointerPosition | null>(null);
   const refreshShift = useRef<(event: KeyboardEvent) => void>(() => {});
   const live = useRef({ tool, selected, draft, edit, history });
