@@ -8,15 +8,18 @@ import { calculateEMA, calculateMACD, calculateRSI } from "../lib/indicators";
 import { randomSession, futureCandles, seconds, INTERVALS, MARKET_SYMBOLS,
   type MarketSession, type Interval, type MarketSymbol } from "../lib/market";
 
+import { chartExecutions, combineEvents, eventOf, hasLegacyReview, legacyReview, revealedBars, type ChartEvent, type ReviewIndex } from "./review";
+
 export type Session = {
   id: string; revision: number; game: Game; market: MarketSession;
-  visible: Candle[]; buffer: Candle[]; chartNumber: number; updated: number;
+  visible: Candle[]; buffer: Candle[]; chartNumber: number; updated: number; review?: ReviewIndex;
 };
 export interface SessionStore {
   get(owner: string, id: string): Promise<Session | null>;
-  list(owner: string): Promise<Session[]>;
-  create(owner: string, session: Session): Promise<void>;
-  save(owner: string, session: Session, expectedRevision: number): Promise<boolean>;
+  list(owner: string, offset?:number, limit?:number): Promise<Session[]>;
+  create(owner: string, session: Session, event?: ChartEvent): Promise<void>;
+  save(owner: string, session: Session, expectedRevision: number, events?: ChartEvent[]): Promise<boolean>;
+  chartEvents(owner: string, id: string, chartNumber: number, revision: number): Promise<ChartEvent[]>;
 }
 export interface ReplaySource {
   start(interval: Interval, preferredSymbol?: MarketSymbol): Promise<MarketSession>;
@@ -64,7 +67,7 @@ export function statistics(s: Session) {
     maxEquityDrawdown:g.maxEquityDrawdown??null, chartNumber:s.chartNumber,
     tradeLimit:g.tradeLimit??null, challenge:g.challenge??null };
 }
-const safeTrade = (t: Game["trades"][number]) => {
+export const safeTrade = (t: Game["trades"][number]) => {
   const {source,opened,closed,...result}=t;
   return result;
 };
@@ -88,12 +91,29 @@ export function state(s: Session, candleCount=100) {
   };
 }
 
+/** The monitor is read-only and uses the same restricted normalized data. */
+export function monitorState(s:Session) {
+  return {
+    ...state(s,2000), executions:chartExecutions(s),
+    trades:s.game.trades.map((t,i)=>({...safeTrade(t),number:i+1,
+      chartAvailable:!!s.review?.trades[String(t.id)] || hasLegacyReview(s,t)}))
+  };
+}
+
 export class GameService {
   constructor(public readonly store: SessionStore, private readonly replay: ReplaySource=marketReplay) {}
   async get(owner:string,id:string) {
     const s=await this.store.get(owner,id);
     if(!s) throw Error("Game not found.");
     return s;
+  }
+  async tradeChart(owner:string,id:string,tradeId:number) {
+    const s=await this.get(owner,id),trade=s.game.trades.find(t=>t.id===tradeId);
+    if(!trade) return null;
+    const ref=s.review?.trades[String(tradeId)];
+    return ref
+      ? combineEvents(await this.store.chartEvents(owner,id,ref.chartNumber,ref.revision),ref.endBar)
+      : legacyReview(s,trade);
   }
   async start(owner:string,a:Args) {
     const mode=pick(a.mode??"challenge",["classic","challenge"] as const,"game mode") as GameMode;
@@ -108,17 +128,42 @@ export class GameService {
     const m=await this.replay.start(interval,symbol), last=m.candles.at(-1);
     if (!last || m.candles.length<500) throw Error("Not enough historical candles.");
     const s:Session={id:crypto.randomUUID(),revision:0,game:createGame(last.close,last.time,startingBalance,sourceOf(m),challenge,tradeLimit),
-      market:saveMarket(m),visible:m.candles,buffer:[],chartNumber:1,updated:Date.now()};
-    await this.store.create(owner,s); return state(s);
+      market:saveMarket(m),visible:m.candles,buffer:[],chartNumber:1,updated:Date.now(),review:{fillStart:0,trades:{}}};
+    await this.store.create(owner,s,eventOf(s,revealedBars(s),[])); return state(s);
   }
   async mutate(owner:string,a:Args,fn:(s:Session)=>Promise<void>|void) {
     const id=string(a,"gameId"), s=await this.get(owner,id);
     const revision=s.revision;
     // Optional stale-decision guard; updates always use compare-and-swap.
     if(a.revision!==undefined && numeric(a,"revision")!==revision) throw Error("Game changed. Read the current state before retrying.");
+    const events:ChartEvent[]=[];
+    const previousChart=s.chartNumber, previousBar=s.game.bars;
+    const previousFills=s.game.fills.length, previousTrades=s.game.trades.length;
+    if(!s.review) {
+      // Upgrade existing games lazily: archive the known current chart, without
+      // guessing which replay old, untagged execution timestamps belonged to.
+      s.review={fillStart:s.chartNumber===1?0:previousFills,trades:{}};
+      events.push(eventOf(s,revealedBars(s),chartExecutions(s)));
+      for(const trade of s.game.trades) {
+        if(!hasLegacyReview(s,trade))continue;
+        const i=s.visible.findIndex(c=>c.time===trade.closed);
+        s.review.trades[String(trade.id)]={chartNumber:s.chartNumber,revision,
+          endBar:s.game.bars-s.visible.length+1+i};
+      }
+    }
     await fn(s);
     s.revision++; s.updated=Date.now();
-    if(!(await this.store.save(owner,s,revision))) throw Error("Concurrent update; read the current state before retrying.");
+    const refreshed=s.chartNumber!==previousChart;
+    if(refreshed) s.review.fillStart=previousFills;
+    const newBars=revealedBars(s).filter(b=>refreshed||b.bar>previousBar);
+    const newFills=refreshed?[]:chartExecutions(s,previousFills);
+    for(const trade of s.game.trades.slice(previousTrades)) {
+      s.review.trades[String(trade.id)]={chartNumber:s.chartNumber,revision:s.revision};
+    }
+    if(refreshed||newBars.length||newFills.length||s.game.trades.length>previousTrades)
+      events.push(eventOf(s,newBars,newFills));
+    s.review.writeId=crypto.randomUUID();
+    if(!(await this.store.save(owner,s,revision,events))) throw Error("Concurrent update; read the current state before retrying.");
     return state(s);
   }
   async run(owner:string,name:string,a:Args):Promise<unknown> {

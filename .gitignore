@@ -10,3 +10,5 @@ public/data/*.tmp
 dist/
 .generated/
 mcp-data/
+public/ai-monitor.js
+public/ai-monitor.js.LEGAL.txt

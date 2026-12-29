@@ -339,6 +339,10 @@ docker compose --profile mcp up -d --build
 The browser still uses port 3002. The Node MCP container binds port 3004 on localhost and stores independent sessions in the `mcp-data` volume (SQLite). It reads the web container's downloaded historical archives; if unavailable it requests public Binance archives. Use the example `deploy/host-nginx.conf` to proxy `/mcp` and `/api/ai/`. Use HTTPS end-to-end before exposing bearer credentials; do not send a bearer token over plaintext or a Cloudflare Flexible origin connection. MCP accepts `Authorization: Bearer <MCP_TOKEN>` and stateless JSON-RPC over HTTP, supporting both discovery and initialization. An MCP client must support bearer authentication; ChatGPT connection options depend on account/client support. Use `/healthz` on the container to check its status.
 
 The **AI Games** link opens a read-only monitor of sessions. On self-hosted deployments the monitor prompts for the MCP token, held only in memory.
+The monitor uses Lightweight Charts with EMA 20, relative bar numbers, live Buy/Sell fills (including additions and partial exits), and active entry/SL/TP lines. Its trade history opens the interactive chart exactly through each completed trade's closing bar. The server appends normalized, revealed chart events transactionally with each session update, so the review is retained across chart refreshes, restarts and completed games. The archive is independent of the live 2,000-bar rolling window; historical charts can contain more bars. A chart can include multiple fills on the same revealed exit bar. No future candles, source instruments, dates, or normalization factors are exposed. AI sessions are paginated in the monitor.
+
+Existing Docker databases are upgraded on startup; Sites applies the new D1 migration automatically. Older trades can be recovered only when the original unrefreshed chart still includes their entry and exit candles. Other older records remain visible but have no review chart. Review charts are reconstructed from OHLC and fills, not stored as image files.
+
 
 ### ChatGPT Sites
 

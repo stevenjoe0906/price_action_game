@@ -1,0 +1,141 @@
+import type { monitorState, statistics } from "../mcp/session";
+import type { ReviewChart } from "../mcp/review";
+import type { Theme } from "../lib/theme";
+import { MonitorChart } from "./ai-monitor-chart";
+
+type Session=ReturnType<typeof monitorState>;
+type Summary=ReturnType<typeof statistics>;
+type Trade=Session["trades"][number];
+const $=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T;
+const money=(n:number)=>n.toLocaleString("en-US",{style:"currency",currency:"USD",maximumFractionDigits:2});
+const fmt=(n:number|null|undefined)=>n==null?"—":n.toFixed(4);
+const theme=():Theme=>document.documentElement.dataset.theme==="light"?"light":"dark";
+let token="",selected:string|null=null,current:Session|null=null,loading=false,page=0;
+let chart:MonitorChart|null=null,review:ReviewChart|null=null,reviewTrade:Trade|null=null,reviewRequest=0;
+let generation=0,renderedRevision=-1;
+class ApiError extends Error {constructor(public status:number,message:string){super(message);}}
+async function get<T>(path:string):Promise<T>{
+  const res=await fetch(path,{headers:token?{Authorization:"Bearer "+token}:{},cache:"no-store"});
+  if(!res.ok) throw new ApiError(res.status,res.status===401?"Authentication required.":res.status===404?
+    (path==="/api/ai/games?offset=0"?"MCP service unavailable. Enable the MCP Docker profile or open the hosted Site.":"Chart or game unavailable."):"Request failed ("+res.status+").");
+  return res.json();
+}
+function metric(label:string,value:string|number,cls=""){
+  const node=document.createElement("div");node.className="metric";
+  const l=document.createElement("span"),b=document.createElement("b");l.textContent=label;b.textContent=String(value);b.className=cls;node.append(l,b);return node;
+}
+function status(text:string){$("message").textContent=text;}
+function title(text:string){$("chart-title").textContent=text;}
+function showLive(){
+  reviewRequest++;review=null;reviewTrade=null;
+  $("chart-message").textContent="";
+  $("review-info").hidden=true;$("back-live").hidden=true;$("live-details").hidden=false;
+  title("Revealed market");renderLive(true);
+  for(const row of $("trade-rows").querySelectorAll("tr"))row.removeAttribute("aria-current");
+}
+function getChart(){
+  if(!chart)chart=new MonitorChart($("chart"),theme());
+  return chart;
+}
+function renderLive(force=false){
+  if(!current||review||(!force&&renderedRevision===current.revision))return;
+  const s=current;renderedRevision=s.revision;
+  title("Revealed market · "+s.interval+" · Chart "+s.chartNumber);
+  $("price").textContent="Price "+fmt(s.lastPrice)+" · EMA "+fmt(s.indicators.ema20);
+  getChart().setData(s,s.gameId+":"+s.chartNumber,s.position);
+}
+function cell(row:HTMLTableRowElement,value:string,cls=""){
+  const td=row.insertCell();td.textContent=value;td.className=cls;return td;
+}
+function renderTrades(trades:Trade[]=[]){
+  const body=$<HTMLTableSectionElement>("trade-rows");
+  body.replaceChildren();
+  $("trades-empty").hidden=trades.length>0;
+  $("trade-table").hidden=trades.length===0;
+  for(const t of [...trades].reverse()){
+    const row=body.insertRow();
+    if(reviewTrade?.id===t.id)row.setAttribute("aria-current","true");
+    cell(row,String(t.number).padStart(2,"0"));
+    cell(row,t.side==="long"?"Long":"Short");
+    cell(row,fmt(t.entry));cell(row,fmt(t.exit));cell(row,t.plannedRatio==null?"—":t.plannedRatio.toFixed(2));cell(row,money(t.fees));
+    cell(row,money(t.net),t.net>=0?"positive":"negative");cell(row,t.reason);
+    const td=row.insertCell(),button=document.createElement("button");
+    button.type="button";button.textContent=t.chartAvailable?"View chart":"Unavailable";
+    button.disabled=!t.chartAvailable;button.setAttribute("aria-label","View chart for trade "+t.number);
+    button.onclick=()=>void reviewTradeChart(t);td.append(button);
+  }
+}
+async function reviewTradeChart(t:Trade){
+  if(!selected)return;
+  const id=selected,req=++reviewRequest;
+  $("chart-message").textContent="Loading trade chart…";
+  try{
+    const data=await get<ReviewChart>("/api/ai/games/"+encodeURIComponent(id)+"/trades/"+t.id+"/chart");
+    if(req!==reviewRequest||id!==selected)return;
+    review=data;reviewTrade=t;
+    title("Trade "+String(t.number).padStart(2,"0")+" · "+(t.side==="long"?"Long":"Short")+" · "+data.interval+" · Chart "+data.chartNumber);
+    $("price").textContent="Exit "+fmt(t.exit);
+    $("chart-message").textContent="";
+    $("review-info").hidden=false;$("review-info").textContent="Saved at trade close · "+money(t.net)+" net P&L · "+t.reason;
+    $("live-details").hidden=true;$("back-live").hidden=false;
+    getChart().setData(data,id+":trade:"+t.id);
+    renderTrades(current?.trades);
+    $("chart-section").scrollIntoView?.({behavior:"smooth",block:"start"});
+  }catch(e){if(req===reviewRequest)$("chart-message").textContent=e instanceof Error?e.message:"Unable to load chart.";}
+}
+async function detail(id:string,gen:number){
+  const s=await get<Session>("/api/ai/games/"+encodeURIComponent(id));
+  if(selected!==id||gen!==generation)return;
+  current=s;$("empty").hidden=true;$("detail").hidden=false;
+  $("title").textContent=(s.mode==="challenge"?"Challenge":"Classic")+" · "+s.interval;
+  $("status").textContent=s.outcome||s.status;
+  $("metrics").replaceChildren(
+    metric("Balance",money(s.balance)),metric("Equity",money(s.equity)),metric("Net P&L",money(s.net),s.net>=0?"positive":"negative"),
+    metric("Fees",money(s.fees)),metric("Completed trades",s.totalTrades),metric("Win rate",s.winRate==null?"—":(s.winRate*100).toFixed(1)+"%"),
+    metric("Drawdown",s.maxEquityDrawdown==null?"—":s.maxEquityDrawdown.toFixed(2)+"%"),metric("Bars advanced",s.barsAdvanced)
+  );
+  $("position").textContent=s.position?JSON.stringify(s.position,null,2):"No open position";
+  $("orders").textContent=s.pendingOrders.length?JSON.stringify(s.pendingOrders,null,2):"No pending orders";
+  renderTrades(s.trades);renderLive();
+}
+function select(id:string|null){
+  if(id===selected)return;
+  selected=id;generation++;reviewRequest++;current=null;review=null;reviewTrade=null;renderedRevision=-1;
+  $("back-live").hidden=true;$("review-info").hidden=true;$("live-details").hidden=false;$("chart-message").textContent="";
+  // Keep the chart instance; its next distinct key resets the viewport.
+  $("detail").hidden=true;$("empty").hidden=false;
+  $("empty").textContent=id?"Loading session…":"Start a simulated game through the Price Action Game MCP plugin, then select that session here.";
+}
+async function refresh(){
+  if(loading)return;loading=true;
+  const requestPage=page;
+  try {
+    const games=await get<Summary[]>("/api/ai/games?offset="+(requestPage*50));
+    if(requestPage!==page)return;
+    $("auth").hidden=true;status(games.length?"":"No AI sessions on this page.");
+    if(!games.some(g=>g.gameId===selected))select(games[0]?.gameId??null);
+    $("games").replaceChildren();
+    for(const g of games){
+      const b=document.createElement("button"),strong=document.createElement("strong"),small=document.createElement("span");
+      b.className="game";b.setAttribute("aria-current",String(g.gameId===selected));
+      strong.textContent=(g.mode==="challenge"?"Challenge":"Classic")+" · "+(g.outcome||g.status);
+      small.className="muted";small.textContent=money(g.net)+" · "+g.totalTrades+" trades";
+      b.append(strong,small);b.onclick=()=>{select(g.gameId);void refresh();};$("games").append(b);
+    }
+    $("pagination").hidden=page===0&&games.length<50;
+    $<HTMLButtonElement>("previous-page").disabled=page===0;
+    $<HTMLButtonElement>("next-page").disabled=games.length<50;
+    $("page-number").textContent=String(page+1);
+    if(selected)await detail(selected,generation);
+  }catch(e){status(e instanceof Error?e.message:"Unable to load sessions.");$("auth").hidden=!(e instanceof ApiError&&e.status===401);}
+  finally{loading=false;if(requestPage!==page)void refresh();else if(selected&&!current&&$("message").textContent==="")void refresh();}
+}
+$("refresh").onclick=()=>void refresh();
+$("auth").onsubmit=e=>{e.preventDefault();token=$<HTMLInputElement>("token").value;$<HTMLInputElement>("token").value="";void refresh();};
+$("previous-page").onclick=()=>{if(page>0){page--;void refresh();}};
+$("next-page").onclick=()=>{page++;void refresh();};
+$("back-live").onclick=showLive;$("fit").onclick=()=>chart?.fit();$("latest").onclick=()=>chart?.latest();
+addEventListener("storage",e=>{if(e.key==="pa-settings"||e.key===null){syncTheme();chart?.setTheme(theme());}});
+addEventListener("pageshow",()=>{syncTheme();chart?.setTheme(theme());});
+declare function syncTheme():void;
+void refresh();setInterval(()=>{if(!document.hidden)void refresh();},6000);
