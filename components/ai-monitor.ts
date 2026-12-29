@@ -12,7 +12,7 @@ const fmt=(n:number|null|undefined)=>n==null?"—":n.toFixed(4);
 const theme=():Theme=>document.documentElement.dataset.theme==="light"?"light":"dark";
 let token="",selected:string|null=null,current:Session|null=null,loading=false,page=0;
 let chart:MonitorChart|null=null,review:ReviewChart|null=null,reviewTrade:Trade|null=null,reviewRequest=0;
-let generation=0,renderedRevision=-1;
+let generation=0,renderedRevision=-1,reviewRevision=-1,reviewPending=false;
 class ApiError extends Error {constructor(public status:number,message:string){super(message);}}
 async function get<T>(path:string):Promise<T>{
   const res=await fetch(path,{headers:token?{Authorization:"Bearer "+token}:{},cache:"no-store"});
@@ -27,7 +27,7 @@ function metric(label:string,value:string|number,cls=""){
 function status(text:string){$("message").textContent=text;}
 function title(text:string){$("chart-title").textContent=text;}
 function showLive(){
-  reviewRequest++;review=null;reviewTrade=null;
+  reviewRequest++;review=null;reviewTrade=null;reviewPending=false;reviewRevision=-1;
   $("chart-message").textContent="";
   $("review-info").hidden=true;$("back-live").hidden=true;$("live-details").hidden=false;
   title("Revealed market");renderLive(true);
@@ -65,27 +65,31 @@ function renderTrades(trades:Trade[]=[]){
     button.onclick=()=>void reviewTradeChart(t);td.append(button);
   }
 }
-async function reviewTradeChart(t:Trade){
+async function reviewTradeChart(t:Trade,focus=true){
   if(!selected)return;
-  const id=selected,req=++reviewRequest;
-  $("chart-message").textContent="Loading trade chart…";
+  const id=selected,req=++reviewRequest,requestedRevision=current?.revision??-1;
+  reviewPending=true;
+  if(focus)$("chart-message").textContent="Loading replay chart…";
   try{
     const data=await get<ReviewChart>("/api/ai/games/"+encodeURIComponent(id)+"/trades/"+t.id+"/chart");
     if(req!==reviewRequest||id!==selected)return;
-    review=data;reviewTrade=t;
+    review=data;reviewTrade=t;reviewRevision=requestedRevision;
     title("Trade "+String(t.number).padStart(2,"0")+" · "+(t.side==="long"?"Long":"Short")+" · "+data.interval+" · Chart "+data.chartNumber);
     $("price").textContent="Exit "+fmt(t.exit);
     $("chart-message").textContent="";
-    $("review-info").hidden=false;$("review-info").textContent="Saved at trade close · "+money(t.net)+" net P&L · "+t.reason;
+    $("review-info").hidden=false;$("review-info").textContent=money(t.net)+" net P&L · "+t.reason+" · Entire revealed replay";
     $("live-details").hidden=true;$("back-live").hidden=false;
-    getChart().setData(data,id+":trade:"+t.id);
+    getChart().setData(data,id+":review:"+data.chartNumber);
+    if(focus&&data.focus)getChart().focus(data.focus.startBar,data.focus.endBar);
     renderTrades(current?.trades);
-    $("chart-section").scrollIntoView?.({behavior:"smooth",block:"start"});
-  }catch(e){if(req===reviewRequest)$("chart-message").textContent=e instanceof Error?e.message:"Unable to load chart.";}
+    if(focus&&!isExpanded())$("chart-section").scrollIntoView?.({behavior:"smooth",block:"start"});
+  }catch(e){if(req===reviewRequest&&focus)$("chart-message").textContent=e instanceof Error?e.message:"Unable to load chart.";}
+  finally{if(req===reviewRequest)reviewPending=false;}
 }
 async function detail(id:string,gen:number){
   const s=await get<Session>("/api/ai/games/"+encodeURIComponent(id));
   if(selected!==id||gen!==generation)return;
+  const previousChart=current?.chartNumber;
   current=s;$("empty").hidden=true;$("detail").hidden=false;
   $("title").textContent=(s.mode==="challenge"?"Challenge":"Classic")+" · "+s.interval;
   $("status").textContent=s.outcome||s.status;
@@ -97,10 +101,16 @@ async function detail(id:string,gen:number){
   $("position").textContent=s.position?JSON.stringify(s.position,null,2):"No open position";
   $("orders").textContent=s.pendingOrders.length?JSON.stringify(s.pendingOrders,null,2):"No pending orders";
   renderTrades(s.trades);renderLive();
+  // Refresh only the currently evolving replay. setData keeps the user's
+  // viewport, while a deliberate View chart click focuses a trade again.
+  if(review&&reviewTrade&&!reviewPending&&reviewRevision!==s.revision&&
+      (review.chartNumber===s.chartNumber||review.chartNumber===previousChart))
+    await reviewTradeChart(reviewTrade,false);
 }
 function select(id:string|null){
   if(id===selected)return;
-  selected=id;generation++;reviewRequest++;current=null;review=null;reviewTrade=null;renderedRevision=-1;
+  selected=id;generation++;reviewRequest++;current=null;review=null;reviewTrade=null;renderedRevision=-1;reviewRevision=-1;reviewPending=false;
+  setExpanded(false);
   $("back-live").hidden=true;$("review-info").hidden=true;$("live-details").hidden=false;$("chart-message").textContent="";
   // Keep the chart instance; its next distinct key resets the viewport.
   $("detail").hidden=true;$("empty").hidden=false;
@@ -134,7 +144,18 @@ $("refresh").onclick=()=>void refresh();
 $("auth").onsubmit=e=>{e.preventDefault();token=$<HTMLInputElement>("token").value;$<HTMLInputElement>("token").value="";void refresh();};
 $("previous-page").onclick=()=>{if(page>0){page--;void refresh();}};
 $("next-page").onclick=()=>{page++;void refresh();};
+function isExpanded(){return $("chart-section").classList.contains("is-fullscreen");}
+function setExpanded(expanded:boolean){
+  $("chart-section").classList.toggle("is-fullscreen",expanded);
+  document.body.classList.toggle("chart-fullscreen",expanded);
+  const button=$<HTMLButtonElement>("fullscreen");
+  button.textContent=expanded?"Exit fullscreen":"Fullscreen";
+  button.setAttribute("aria-pressed",String(expanded));
+}
 $("back-live").onclick=showLive;$("fit").onclick=()=>chart?.fit();$("latest").onclick=()=>chart?.latest();
+$("auto-scale").onclick=()=>chart?.autoScale();
+$("fullscreen").onclick=()=>setExpanded(!isExpanded());
+addEventListener("keydown",e=>{if(e.key==="Escape"&&isExpanded()){e.preventDefault();setExpanded(false);$("fullscreen").focus();}});
 addEventListener("storage",e=>{if(e.key==="pa-settings"||e.key===null){syncTheme();chart?.setTheme(theme());}});
 addEventListener("pageshow",()=>{syncTheme();chart?.setTheme(theme());});
 declare function syncTheme():void;

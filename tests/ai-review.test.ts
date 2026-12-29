@@ -47,7 +47,7 @@ function d1Fixture():D1Store {
   return new D1Store(adapter);
 }
 for(const [name,store] of [["SQLite",()=>new SqliteStore(":memory:")],["D1",d1Fixture]] as const) {
-  test(name+": trade snapshots have real fills, exact exit cutoff, and survive chart refresh",async()=>{
+  test(name+": continuous replay reviews focus the selected trade, retain later reveals, and survive refresh",async()=>{
     const service=new GameService(store(),replay),s=await service.start("one",{mode:"classic"});
     const gameId=s.gameId;
     await makeTrade(service,gameId);
@@ -56,22 +56,34 @@ for(const [name,store] of [["SQLite",()=>new SqliteStore(":memory:")],["D1",d1Fi
     assert.deepEqual(chart.executions.map(x=>[x.side,x.bar]),[["long",0],["short",1],["short",2]]);
     assert.equal(chart.executions[0].price,closed.game.fills[0].price);
     assert.equal(chart.candles.at(-1)?.bar,2);
+    assert.deepEqual(chart.focus,{startBar:0,endBar:2});
     safe(chart);safe(monitorState(closed));
     await service.run("one","next_bar",{gameId});
-    assert.deepEqual(await service.tradeChart("one",gameId,t.id),chart);
+    const extended=await service.tradeChart("one",gameId,t.id);
+    assert.equal(extended?.candles.at(-1)?.bar,3);
+    assert.deepEqual(extended?.focus,chart.focus);
+    await makeTrade(service,gameId,"short");
+    const full=await service.tradeChart("one",gameId,t.id);
+    assert.ok(full);assert.equal(full.candles.at(-1)?.bar,5);
+    assert.deepEqual(full.executions.map(x=>x.side),["long","short","short","short","long","long"]);
+    assert.deepEqual(full.focus,chart.focus);
+    const prior=await service.get("one",gameId);
+    const sameReplay=await service.tradeChart("one",gameId,prior.game.trades[1].id);
+    assert.deepEqual(sameReplay?.candles,full.candles);
+    assert.deepEqual(sameReplay?.focus,{startBar:3,endBar:5});
     await service.run("one","refresh_chart",{gameId});
     await makeTrade(service,gameId,"short");
     const updated=await service.get("one",gameId);
     assert.equal(updated.chartNumber,2);
-    const second=await service.tradeChart("one",gameId,updated.game.trades[1].id);
+    const second=await service.tradeChart("one",gameId,updated.game.trades[2].id);
     assert.ok(second);assert.equal(second.chartNumber,2);
     assert.deepEqual(second.executions.map(x=>x.side),["short","long","long"]);
-    assert.deepEqual(await service.tradeChart("one",gameId,t.id),chart);
+    assert.deepEqual(await service.tradeChart("one",gameId,t.id),full);
     assert.deepEqual(monitorState(updated).executions.map(x=>x.side),["short","long","long"]);
     const path="https://test/api/ai/games/"+gameId+"/trades/"+t.id+"/chart";
     assert.equal((await apiRequest(new Request(path),service,null)).status,401);
     assert.equal((await apiRequest(new Request(path),service,"other")).status,404);
-    assert.deepEqual(await (await apiRequest(new Request(path),service,"one")).json(),chart);
+    assert.deepEqual(await (await apiRequest(new Request(path),service,"one")).json(),full);
     assert.equal((await apiRequest(new Request(path,{method:"POST"}),service,"one")).status,405);
     assert.ok(monitorState(updated).trades.every(t=>t.chartAvailable));
   });
@@ -100,6 +112,7 @@ test("archived candle history is not truncated with live visible window",async()
   const chart=await service.tradeChart("one",gameId,s.game.trades[0].id);
   assert.ok(chart);assert.equal(chart.candles.length,2500);
   assert.deepEqual(chart.executions.map(f=>f.bar),[0,2000]);
+  assert.deepEqual(chart.focus,{startBar:0,endBar:2000});
   assert.equal(chart.candles.at(-1)?.bar,2000);
 });
 test("legacy unrefreshed trades can be recovered and retained when the chart is refreshed",async()=>{
@@ -114,4 +127,19 @@ test("legacy unrefreshed trades can be recovered and retained when the chart is 
   assert.ok(before);
   await legacy.run("one","refresh_chart",{gameId});
   assert.deepEqual(await legacy.tradeChart("one",gameId,trade.id),before);
+});
+
+test("existing archived trade references find their exact execution focus without disclosing future bars",async()=>{
+  const store=new SqliteStore(":memory:"),service=new GameService(store,replay);
+  const {gameId}=await service.start("one",{mode:"classic"});
+  await makeTrade(service,gameId);
+  const original=await service.get("one",gameId),t=original.game.trades[0],ref=original.review!.trades[String(t.id)];
+  delete ref.startBar;delete ref.endBar;
+  assert.ok(await store.save("one",original,original.revision));
+  await makeTrade(service,gameId,"short");
+  const continuous=await service.tradeChart("one",gameId,t.id);
+  assert.deepEqual(continuous?.focus,{startBar:0,endBar:2});
+  assert.equal(continuous?.candles.at(-1)?.bar,4);
+  assert.equal(continuous?.executions.length,6);
+  safe(continuous);
 });

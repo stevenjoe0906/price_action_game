@@ -5,7 +5,7 @@ import type { Session } from "./session";
 
 export type ReviewBar = Omit<Candle, "time"> & { bar: number };
 export type ReviewFill = Omit<Fill, "time"> & { bar: number };
-export type ReviewRef = { chartNumber: number; revision: number; endBar?: number };
+export type ReviewRef = { chartNumber: number; revision: number; endBar?: number; startBar?: number };
 export type ReviewIndex = {
   fillStart: number;
   trades: Record<string, ReviewRef>;
@@ -24,6 +24,7 @@ export type ReviewChart = {
   interval: Interval;
   candles: (ReviewBar & { ema20: number })[];
   executions: ReviewFill[];
+  focus?: { startBar:number; endBar:number };
 };
 
 export function revealedBars(s: Session): ReviewBar[] {
@@ -51,6 +52,33 @@ export function combineEvents(events: ChartEvent[], endBar = Infinity): ReviewCh
     executions:events.flatMap(e=>e.executions).filter(f=>f.bar<=endBar)
   };
 }
+/** Find the exit bar at the selected trade's saved revision, then identify the
+ * associated execution cycle without exposing original market timestamps. */
+export function reviewFocus(events:ChartEvent[],ref:ReviewRef,trade:Trade):ReviewChart["focus"] {
+  const cutoff=ref.endBar ?? events.findLast(e=>e.revision<=ref.revision && e.candles.length>0)?.candles.at(-1)?.bar;
+  if(cutoff===undefined)return undefined;
+  if(ref.startBar!==undefined)return {startBar:ref.startBar,endBar:cutoff};
+  let qty=0,startBar=cutoff,entryQty=0;
+  let candidates:number[]=[];
+  for(const event of events) {
+    if(event.revision>ref.revision)break;
+    for(const f of event.executions) {
+      if(f.bar>cutoff)break;
+      const delta=f.side==="long"?f.qty:-f.qty;
+      if(Math.abs(qty)<1e-8){startBar=f.bar;entryQty=0;}
+      if(f.action==="Entry")entryQty+=f.qty;
+      qty+=delta;
+      if(Math.abs(qty)<1e-8) {
+        if(f.bar===cutoff && f.side!==trade.side && f.price===trade.exit &&
+          Math.abs(entryQty-trade.qty)<=Math.max(1e-8,trade.qty*1e-10)) candidates.push(startBar);
+        qty=0;
+      }
+    }
+  }
+  // Old archives did not record entry bar IDs explicitly. If a cycle cannot be
+  // identified reliably, center the exit rather than associating a wrong entry.
+  return {startBar:candidates.length===1?candidates[0]:cutoff,endBar:cutoff};
+}
 export function legacyReview(s:Session, trade:Trade): ReviewChart | null {
   // Before the archive existed, only an unrefreshed chart can be safely
   // attributed to its original executions. Do not mix fills from different replays.
@@ -58,9 +86,9 @@ export function legacyReview(s:Session, trade:Trade): ReviewChart | null {
   const open = s.visible.findIndex(c=>c.time===trade.opened);
   const close = s.visible.findIndex(c=>c.time===trade.closed);
   if(open<0 || close<open) return null;
-  const candles=revealedBars(s).slice(0,close+1);
-  const cutoff=candles.at(-1)!.bar;
-  return combineEvents([eventOf(s,candles,chartExecutions(s,0).filter(f=>f.bar<=cutoff))]);
+  const candles=revealedBars(s);
+  const review=combineEvents([eventOf(s,candles,chartExecutions(s,0))]);
+  return review && {...review,focus:{startBar:candles[open].bar,endBar:candles[close].bar}};
 }
 export function hasLegacyReview(s:Session, trade:Trade) {
   return s.chartNumber===1 && s.visible.some(c=>c.time===trade.opened) && s.visible.some(c=>c.time===trade.closed);

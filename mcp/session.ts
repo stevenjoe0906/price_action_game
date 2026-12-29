@@ -8,7 +8,7 @@ import { calculateEMA, calculateMACD, calculateRSI } from "../lib/indicators";
 import { randomSession, futureCandles, seconds, INTERVALS, MARKET_SYMBOLS,
   type MarketSession, type Interval, type MarketSymbol } from "../lib/market";
 
-import { chartExecutions, combineEvents, eventOf, hasLegacyReview, legacyReview, revealedBars, type ChartEvent, type ReviewIndex } from "./review";
+import { chartExecutions, combineEvents, eventOf, hasLegacyReview, legacyReview, revealedBars, reviewFocus, type ChartEvent, type ReviewIndex } from "./review";
 
 export type Session = {
   id: string; revision: number; game: Game; market: MarketSession;
@@ -111,9 +111,12 @@ export class GameService {
     const s=await this.get(owner,id),trade=s.game.trades.find(t=>t.id===tradeId);
     if(!trade) return null;
     const ref=s.review?.trades[String(tradeId)];
-    return ref
-      ? combineEvents(await this.store.chartEvents(owner,id,ref.chartNumber,ref.revision),ref.endBar)
-      : legacyReview(s,trade);
+    if(!ref)return legacyReview(s,trade);
+    // All events are committed only after reveal. Never read market data or
+    // the hidden replay buffer here, and keep each replay's normalization separate.
+    const events=await this.store.chartEvents(owner,id,ref.chartNumber,s.revision);
+    const chart=combineEvents(events);
+    return chart && {...chart,focus:reviewFocus(events,ref,trade)};
   }
   async start(owner:string,a:Args) {
     const mode=pick(a.mode??"challenge",["classic","challenge"] as const,"game mode") as GameMode;
@@ -147,8 +150,10 @@ export class GameService {
       for(const trade of s.game.trades) {
         if(!hasLegacyReview(s,trade))continue;
         const i=s.visible.findIndex(c=>c.time===trade.closed);
+        const j=s.visible.findIndex(c=>c.time===trade.opened);
+        const first=s.game.bars-s.visible.length+1;
         s.review.trades[String(trade.id)]={chartNumber:s.chartNumber,revision,
-          endBar:s.game.bars-s.visible.length+1+i};
+          endBar:first+i,startBar:first+j};
       }
     }
     await fn(s);
@@ -158,7 +163,11 @@ export class GameService {
     const newBars=revealedBars(s).filter(b=>refreshed||b.bar>previousBar);
     const newFills=refreshed?[]:chartExecutions(s,previousFills);
     for(const trade of s.game.trades.slice(previousTrades)) {
-      s.review.trades[String(trade.id)]={chartNumber:s.chartNumber,revision:s.revision};
+      const j=s.visible.findIndex(c=>c.time===trade.opened);
+      const i=s.visible.findIndex(c=>c.time===trade.closed);
+      const first=s.game.bars-s.visible.length+1;
+      s.review.trades[String(trade.id)]={chartNumber:s.chartNumber,revision:s.revision,
+        ...(i>=0?{endBar:first+i}:{}),...(j>=0?{startBar:first+j}:{})};
     }
     if(refreshed||newBars.length||newFills.length||s.game.trades.length>previousTrades)
       events.push(eventOf(s,newBars,newFills));

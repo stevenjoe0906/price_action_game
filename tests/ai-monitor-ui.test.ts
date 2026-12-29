@@ -4,17 +4,17 @@ import { readFileSync } from "node:fs";
 import { JSDOM } from "jsdom";
 import { build } from "esbuild";
 
-test("monitor opens a saved trade chart, keeps it during refresh, and returns to live",async()=>{
+test("monitor focuses a trade on the continuous replay, updates without refocusing, and expands inside the browser",async()=>{
   // Exercise the real monitor UI with the chart adapter mocked; the chart library
   // itself requires browser canvas, which jsdom does not implement.
   const bundle=await build({entryPoints:["components/ai-monitor.ts"],bundle:true,format:"iife",write:false,platform:"browser",plugins:[{
     name:"record-chart",setup(b){
       b.onResolve({filter:/^\.\/ai-monitor-chart$/},()=>({path:"chart",namespace:"test"}));
       b.onLoad({filter:/.*/,namespace:"test"},()=>({contents:`export class MonitorChart {
-        constructor(){window.chartCalls=[];}
+        constructor(){window.chartCalls=[];window.focusCalls=[];}
         setData(data,key,position){window.chartCalls.push({data,key,position});}
         setTheme(theme){window.chartTheme=theme;}
-        fit(){} latest(){}
+        focus(start,end){window.focusCalls.push([start,end]);} fit(){} latest(){} autoScale(){window.autoScaled=true;}
       }`}));
     }
   }]});
@@ -25,7 +25,7 @@ test("monitor opens a saved trade chart, keeps it during refresh, and returns to
   const state={gameId:"one",mode:"challenge",status:"active",interval:"5m",chartNumber:1,revision:1,balance:5019,equity:5019,net:19,fees:1,totalTrades:1,winRate:1,maxEquityDrawdown:0,barsAdvanced:2,lastPrice:102,indicators:{ema20:101},position:null,pendingOrders:[],
     candles:[{bar:0,open:100,high:101,low:99,close:100,ema20:100},{bar:1,open:100,high:103,low:100,close:102,ema20:101}],
     executions:[{bar:0,side:"long",price:100},{bar:1,side:"short",price:102}],trades:[trade]};
-  const review={chartNumber:1,interval:"5m",candles:state.candles,executions:state.executions};
+  const review={chartNumber:1,interval:"5m",candles:state.candles,executions:state.executions,focus:{startBar:0,endBar:1}};
   w.fetch=async(path:any)=>Response.json(String(path).includes("/trades/")?review:String(path).includes("?offset=")?[state]:state);
   const wait=async(fn:()=>boolean)=>{for(let i=0;i<100;i++){if(fn())return;await new Promise(r=>setTimeout(r,5));}assert.fail("UI state did not update");};
   const calls=()=> (w as any).chartCalls as {data:any;key:string;position:any}[];
@@ -36,14 +36,26 @@ test("monitor opens a saved trade chart, keeps it during refresh, and returns to
     assert.equal(calls()[0].key,"one:1");
     assert.equal(d.querySelectorAll("#trade-rows tr").length,1);
     (d.querySelector("#trade-rows button") as HTMLButtonElement).click();
-    await wait(()=>calls().at(-1)?.key==="one:trade:7");
+    await wait(()=>calls().at(-1)?.key==="one:review:1");
     assert.match(d.getElementById("chart-title")!.textContent!,/Trade 01/);
     assert.equal(d.getElementById("live-details")!.hidden,true);
+    assert.deepEqual(Array.from((w as any).focusCalls[0]),[0,1]);
     const count=calls().length;
     state.revision++;state.balance=5025;
+    review.candles=[...review.candles,{bar:2,open:102,high:110,low:102,close:109,ema20:102}];
     click("refresh");
-    await wait(()=>d.getElementById("metrics")!.textContent!.includes("5,025"));
-    assert.equal(calls().length,count,"refresh must not replace the historical chart");
+    await wait(()=>calls().length>count);
+    assert.equal(calls().at(-1)?.key,"one:review:1");
+    assert.equal(calls().at(-1)?.data.candles.length,3);
+    assert.equal((w as any).focusCalls.length,1,"refresh must not refocus the trade");
+    click("fullscreen");
+    assert.equal(d.getElementById("chart-section")!.classList.contains("is-fullscreen"),true);
+    assert.equal(d.body.classList.contains("chart-fullscreen"),true);
+    assert.equal(d.getElementById("fullscreen")!.getAttribute("aria-pressed"),"true");
+    w.dispatchEvent(new w.KeyboardEvent("keydown",{key:"Escape"}));
+    assert.equal(d.getElementById("chart-section")!.classList.contains("is-fullscreen"),false);
+    assert.equal(d.body.classList.contains("chart-fullscreen"),false);
+    click("auto-scale");assert.equal((w as any).autoScaled,true);
     click("back-live");
     assert.equal(calls().at(-1)?.key,"one:1");
     assert.equal(d.getElementById("live-details")!.hidden,false);
