@@ -21,10 +21,13 @@ test("monitor focuses a trade on the continuous replay, updates without refocusi
   const html=readFileSync(new URL("../public/ai.html",import.meta.url),"utf8");
   const dom=new JSDOM(html,{url:"https://game.test/ai.html",runScripts:"dangerously"});
   const w=dom.window,d=w.document;
-  const trade={id:7,number:1,side:"long",entry:100,exit:102,fees:1,net:19,reason:"Take profit",plannedRatio:2,chartAvailable:true};
-  const state={gameId:"one",mode:"challenge",status:"active",interval:"5m",chartNumber:1,revision:1,balance:5019,equity:5019,net:19,fees:1,totalTrades:1,winRate:1,maxEquityDrawdown:0,barsAdvanced:2,lastPrice:102,indicators:{ema20:101},position:null,pendingOrders:[],
+  const trade={id:7,number:2,side:"long",entry:100,exit:102,fees:1,net:19,reason:"Take profit",plannedRatio:2,chartAvailable:true,
+    decisions:[{action:"Entry",bar:0,executionBar:1,comment:"Buy above support. <img src=x onerror=alert(1)>"},
+      {action:"Protection update",bar:1,comment:"Move stop under the higher low."}]};
+  const legacyTrade={...trade,id:6,number:1,decisions:undefined,chartAvailable:false};
+  const state={gameId:"one",mode:"challenge",status:"active",interval:"5m",chartNumber:1,revision:1,balance:5019,equity:5019,net:19,fees:1,totalTrades:2,winRate:1,maxEquityDrawdown:0,barsAdvanced:2,lastPrice:102,indicators:{ema20:101},position:null,pendingOrders:[],
     candles:[{bar:0,open:100,high:101,low:99,close:100,ema20:100},{bar:1,open:100,high:103,low:100,close:102,ema20:101}],
-    executions:[{bar:0,side:"long",price:100},{bar:1,side:"short",price:102}],trades:[trade]};
+    executions:[{bar:0,side:"long",price:100},{bar:1,side:"short",price:102}],trades:[legacyTrade,trade]};
   const review={chartNumber:1,interval:"5m",candles:state.candles,executions:state.executions,focus:{startBar:0,endBar:1}};
   w.fetch=async(path:any)=>Response.json(String(path).includes("/trades/")?review:String(path).includes("?offset=")?[state]:state);
   const wait=async(fn:()=>boolean)=>{for(let i=0;i<100;i++){if(fn())return;await new Promise(r=>setTimeout(r,5));}assert.fail("UI state did not update");};
@@ -34,10 +37,16 @@ test("monitor focuses a trade on the continuous replay, updates without refocusi
     w.eval(bundle.outputFiles[0].text);
     await wait(()=>!!calls()?.length);
     assert.equal(calls()[0].key,"one:1");
-    assert.equal(d.querySelectorAll("#trade-rows tr").length,1);
+    assert.equal(d.querySelectorAll("#trade-rows tr").length,2);
+    const [comments,oldComments]=d.querySelectorAll(".decision-cell");
+    assert.match(comments.textContent!,/Entry · Bar 0 · Filled at 1/);
+    assert.match(comments.textContent!,/Move stop under the higher low/);
+    assert.ok(comments.textContent!.includes("<img src=x onerror=alert(1)>"));
+    assert.equal(comments.querySelector("img"),null);
+    assert.equal(oldComments.textContent,"—");
     (d.querySelector("#trade-rows button") as HTMLButtonElement).click();
     await wait(()=>calls().at(-1)?.key==="one:review:1");
-    assert.match(d.getElementById("chart-title")!.textContent!,/Trade 01/);
+    assert.match(d.getElementById("chart-title")!.textContent!,/Trade 02/);
     assert.equal(d.getElementById("live-details")!.hidden,true);
     assert.deepEqual(Array.from((w as any).focusCalls[0]),[0,1]);
     const count=calls().length;

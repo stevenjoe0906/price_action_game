@@ -1,4 +1,4 @@
-import { GameService, numeric, state, type Args } from "./session";
+import { GameService, MAX_COMMENT_LENGTH, numeric, state, type Args } from "./session";
 import { chartPng } from "./chart";
 import { INTERVALS, MARKET_SYMBOLS } from "../lib/market";
 
@@ -12,6 +12,7 @@ const revision=integer("Optional expected game revision for stale-decision prote
 const interval=enumeration("Historical chart timeframe.",INTERVALS);
 const symbol=enumeration("Optional preferred asset; leave omitted for blind random replay.",MARKET_SYMBOLS);
 const count=integer("Number of already revealed candles to return.",{minimum:1,maximum:500});
+const comment=(description:string)=>({type:"string",description,minLength:1,maxLength:MAX_COMMENT_LENGTH});
 const read={readOnlyHint:true,destructiveHint:false,openWorldHint:false};
 const write={readOnlyHint:false,destructiveHint:false,openWorldHint:false};
 function tool(name:string,description:string,properties:Record<string,Property>,required:string[],readonly=false) {
@@ -31,18 +32,21 @@ export const tools=[
   tool("next_bar","Reveal exactly one subsequent candle and apply fills, stops, liquidation and Challenge thresholds using the same engine as the human game.",mutation,["gameId"]),
   tool("advance_until","Reveal up to 20 bars, stopping immediately at an order/position execution, pending-order trigger, optional price level touch or terminal state. Never returns data beyond the stopping bar.",
     {...mutation,maxBars:integer("Maximum new bars.",{minimum:1,maximum:20}),priceLevel:number("Optional normalized price to stop at when touched.",{exclusiveMinimum:0})},["gameId"]),
-  tool("place_order","Place a simulated market, limit, stop or stop-limit order. Risk sizing uses the same engine as the browser. Provide stopLoss or explicit marginPercent; all prices are normalized chart values.",
+  tool("place_order","Place a simulated market, limit, stop or stop-limit order. Risk sizing uses the same engine as the browser. Provide stopLoss or explicit marginPercent and a concise decision summary recorded when placing the order; all prices are normalized chart values.",
     {...mutation,side:enumeration("Position direction.",["long","short"]),type:enumeration("Order type.",["market","limit","stop","stop-limit"]),
       entry:number("Limit price or stop trigger; not needed for market."),limit:number("Limit following a stop-limit trigger."),
       stopLoss:nullable("Stop loss; null means none."),takeProfit:nullable("Take profit; null means none."),riskPercent:number("Percent of simulated balance risked relative to stop distance.",{exclusiveMinimum:0,maximum:100}),
       marginPercent:number("Required percent of balance allocated as margin when stopLoss is absent.",{exclusiveMinimum:0,maximum:100}),
-      leverage:{type:"number",enum:[2,3,5,10],description:"Simulated leverage."}},["gameId","side"]),
+      leverage:{type:"number",enum:[2,3,5,10],description:"Simulated leverage."},
+      comment:comment("Required: brief price-action rationale based on revealed candles, including setup, entry and invalidation/stop placement. Summarize the decision, not private reasoning. Saved with the resulting trade.")},["gameId","side","comment"]),
   tool("modify_protection","Change stop loss or take profit on the open position. Omitted values remain unchanged; null removes the level.",
-    {...mutation,stopLoss:nullable("New stop loss."),takeProfit:nullable("New take profit.")},["gameId"]),
+    {...mutation,stopLoss:nullable("New stop loss."),takeProfit:nullable("New take profit."),
+      comment:comment("Briefly explain the new protection level or why the prior setup changed. Saved in the trade's decision history.")},["gameId"]),
   tool("cancel_order","Cancel one pending order without counting it as a completed trade.",{...mutation,orderId:integer("Pending order ID",{minimum:1})},["gameId","orderId"]),
-  tool("close_position","Close all or a fraction of the open position at simulated market price.",{...mutation,fraction:number("Fraction of position to close; default 1.",{exclusiveMinimum:0,maximum:1})},["gameId"]),
+  tool("close_position","Close all or a fraction of the open position at simulated market price. Provide a decision comment to explain a discretionary exit.",{...mutation,fraction:number("Fraction of position to close; default 1.",{exclusiveMinimum:0,maximum:1}),
+    comment:comment("Brief price-action rationale for the full or partial exit, based on currently revealed candles.")},["gameId"]),
   tool("refresh_chart","Load a new blind historical chart in the same game. Requires no position or pending orders. Preserves balance and trade history.",{...mutation,interval,symbol},["gameId"]),
-  tool("get_trade_history","Review completed trade cycles, including gross P&L, fees, net P&L, reason and planned reward-risk. Date and instrument are hidden.",
+  tool("get_trade_history","Review completed trade cycles, including gross P&L, fees, net P&L, recorded exit reason, AI decision comments and planned reward-risk. Date and instrument are hidden.",
     {gameId,offset:integer("Pagination offset",{minimum:0}),limit:integer("Maximum trades",{minimum:1,maximum:100})},["gameId"],true),
   tool("get_statistics","Read realized results, equity, fees, win rate, drawdown and challenge outcome.",{gameId},["gameId"],true),
   tool("finish_game","End a game deliberately. Settle at visible price and record an unfinished challenge as abandoned.",mutation,["gameId"])

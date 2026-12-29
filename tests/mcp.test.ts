@@ -30,12 +30,14 @@ test("MCP uses the existing engine, never emits hidden dates, symbols, factors o
   assert.equal(first.candles.length,100);
   assert.equal(first.candles.at(-1)?.bar,0);
   const id=first.gameId;
-  await service.run("steven","place_order",{gameId:id,side:"long",type:"market",stopLoss:99,takeProfit:102,riskPercent:0.5});
-  const expected=submitOrder(createGame(100,initial.at(-1)!.time,5000,{symbol:"ETHUSDT",factor:0.012345,interval:"5m"},DEFAULT_CHALLENGE),{side:"long",type:"market",entry:100,sl:99,tp:102,risk:0.5,leverage:10});
+  await service.run("steven","place_order",{gameId:id,side:"long",type:"market",stopLoss:99,takeProfit:102,riskPercent:0.5,comment:"Test of a bullish setup."});
+  const expected=submitOrder(createGame(100,initial.at(-1)!.time,5000,{symbol:"ETHUSDT",factor:0.012345,interval:"5m"},DEFAULT_CHALLENGE),{side:"long",type:"market",entry:100,sl:99,tp:102,risk:0.5,leverage:10,comment:"Test of a bullish setup."});
   const stepped=await service.run("steven","advance_until",{gameId:id,maxBars:20}) as ReturnType<typeof state>;
   assert.equal(stepped.barsAdvanced,2);assert.equal(stepped.totalTrades,1);assert.equal(stepped.lastPrice,101);
   const actual=(await service.get("steven",id)).game;
   assert.deepEqual(actual,advance(advance(expected,next[0]),next[1]));
+  assert.equal(actual.trades[0].reason,"Take profit");
+  assert.deepEqual(actual.trades[0].decisions,[{action:"Entry",comment:"Test of a bullish setup.",bar:0}]);
   assert.ok(!JSON.stringify(stepped).includes('"close":130'));
   assert.ok(!JSON.stringify(await service.run("steven","get_trade_history",{gameId:id})).includes("ETHUSDT"));
 });
@@ -62,6 +64,9 @@ test("MCP discovery, auth, input validation, chart output and unknown tools",asy
   assert.deepEqual(discovered.result.supportedVersions,["2026-07-28"]);
   const list=await (await rpc(service,"one","tools/list")).json() as any;
   assert.ok(list.result.tools.some((x:any)=>x.name==="next_bar"));
+  const orderTool=list.result.tools.find((x:any)=>x.name==="place_order");
+  assert.ok(orderTool.inputSchema.required.includes("comment"));
+  assert.equal(orderTool.inputSchema.properties.comment.maxLength,1000);
   assert.equal((await rpc(service,null,"tools/call",{name:"start_game"},true)).status,401);
   const s=await service.start("one",{});
   const chart=await (await rpc(service,"one","tools/call",{name:"get_chart",arguments:{gameId:s.gameId}})).json() as any;
@@ -71,6 +76,57 @@ test("MCP discovery, auth, input validation, chart output and unknown tools",asy
   assert.equal(invalid.result.isError,true);
   const cross=await (await rpc(service,"two","tools/call",{name:"get_game_state",arguments:{gameId:s.gameId}})).json() as any;
   assert.equal(cross.result.isError,true);
+});
+test("MCP rejects absent, empty, oversized and non-string entry comments without committing an order",async()=>{
+  const {service}=fixture();const {gameId}=await service.start("one",{mode:"classic"});
+  const args={gameId,side:"long",stopLoss:98};
+  for(const comment of [undefined,"  \n","x".repeat(1001),16,null]){
+    const response=await (await rpc(service,"one","tools/call",{name:"place_order",arguments:{...args,comment}})).json() as any;
+    assert.equal(response.result.isError,true);
+    assert.match(response.result.content[0].text,/comment/);
+    const s=await service.get("one",gameId);
+    assert.equal(s.revision,0);assert.equal(s.game.position,null);assert.equal(s.game.orders.length,0);
+  }
+});
+test("pending order decisions preserve the placement bar, and addition, protection and exit comments survive the completed cycle",async()=>{
+  const {service,store}=fixture();const {gameId}=await service.start("one",{mode:"classic"});
+  const run=(name:string,args={})=>service.run("one",name,{gameId,...args});
+  await run("place_order",{side:"long",type:"limit",entry:99.95,stopLoss:98,riskPercent:.1,comment:"  Buy the pullback with room below support.  "});
+  let s=await service.get("one",gameId);
+  assert.equal(s.game.orders[0].comment,"Buy the pullback with room below support.");
+  assert.equal(s.game.orders[0].commentBar,0);assert.equal(s.game.position,null);
+  await run("next_bar");
+  await run("modify_protection",{stopLoss:99,comment:"Move protection below the higher low."});
+  await run("place_order",{side:"long",stopLoss:99,riskPercent:.1,comment:"Add on follow-through."});
+  await run("close_position",{fraction:.5,comment:"Reduce risk near resistance."});
+  await run("close_position",{comment:"Exit after the failed test."});
+  const history=await new GameService(store,replay).run("one","get_trade_history",{gameId}) as {trades:any[]};
+  assert.equal(history.trades.length,1);assert.equal(history.trades[0].reason,"Manual close");
+  assert.deepEqual(history.trades[0].decisions,[
+    {action:"Entry",comment:"Buy the pullback with room below support.",bar:0,executionBar:1},
+    {action:"Protection update",comment:"Move protection below the higher low.",bar:1},
+    {action:"Addition",comment:"Add on follow-through.",bar:1},
+    {action:"Partial close",comment:"Reduce risk near resistance.",bar:1},
+    {action:"Close",comment:"Exit after the failed test.",bar:1}
+  ]);
+});
+test("reversing a position records the decision on both cycles; cancelled pending orders do not contaminate trades",async()=>{
+  const {service}=fixture();const {gameId}=await service.start("one",{mode:"classic"});
+  const run=(name:string,args={})=>service.run("one",name,{gameId,...args});
+  await run("place_order",{side:"long",type:"limit",entry:95,stopLoss:90,riskPercent:.1,comment:"Unfilled setup."});
+  let g=(await service.get("one",gameId)).game;
+  await run("cancel_order",{orderId:g.orders[0].id});
+  await run("place_order",{side:"long",stopLoss:99,riskPercent:.1,comment:"Initial setup."});
+  await run("place_order",{side:"short",stopLoss:101,riskPercent:.3,comment:"Reverse on failed breakout."});
+  g=(await service.get("one",gameId)).game;
+  assert.equal(g.trades.length,1);assert.equal(g.trades[0].reason,"Opposite order");
+  assert.deepEqual(g.trades[0].decisions?.map(d=>[d.action,d.comment]),[
+    ["Entry","Initial setup."],["Opposite order","Reverse on failed breakout."]
+  ]);
+  assert.equal(g.position?.side,"short");
+  assert.deepEqual(g.position?.decisions,[{action:"Entry",comment:"Reverse on failed breakout.",bar:0}]);
+  await run("close_position");
+  assert.equal((await service.get("one",gameId)).game.trades[1].decisions?.length,1);
 });
 test("advance_until stops at a specified price touch and never beyond the terminal chart",async()=>{
   const {service}=fixture();const s=await service.start("one",{});

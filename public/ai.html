@@ -24,6 +24,10 @@ aside,section{border:1px solid var(--line);background:var(--panel);border-radius
 #chart-message:empty{display:none}#chart-message{color:var(--muted)}
 .table-wrap{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:14px;text-align:left}th,td{padding:10px 8px;border-bottom:1px solid var(--line);white-space:nowrap}th{color:var(--muted);font-weight:500}tr[aria-current=true]{background:var(--selected)}td button{font-size:14px;padding:7px 10px}.trade-history{margin-top:24px}.chart-heading,.trade-history{scroll-margin-top:12px}
 body.chart-fullscreen{overflow:hidden}
+.decision-cell{white-space:normal;min-width:260px;width:380px;max-width:480px;vertical-align:top}
+.decision+.decision{margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+.decision-label{display:block;color:var(--muted);font-size:13px;font-weight:600;margin-bottom:4px}
+.decision-text{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.45}
 #chart-section.is-fullscreen{position:fixed;inset:0;z-index:1000;display:flex;flex-direction:column;background:var(--panel);padding:12px;overflow:hidden}
 #chart-section.is-fullscreen #chart{height:auto;min-height:0;flex:1}
 #chart-section.is-fullscreen .chart-heading{flex-shrink:0;margin-bottom:8px}
@@ -53,7 +57,7 @@ body.chart-fullscreen{overflow:hidden}
       <div class="chart-legend"><span class="positive">▲ Buy</span><span class="negative">▼ Sell</span><span class="ema">EMA 20</span><span class="muted">Normalized prices · Relative bars</span></div>
     </div>
     <div class="details" id="live-details"><div><h2>Position</h2><pre id="position"></pre></div><div><h2>Pending orders</h2><pre id="orders"></pre></div></div>
-    <div class="trade-history"><h2>Trade history</h2><p class="muted" id="trades-empty">No completed trades yet.</p><div class="table-wrap" id="trade-table" hidden><table><thead><tr><th>Trade</th><th>Side</th><th>Entry</th><th>Exit</th><th>Planned R/R</th><th>Fees</th><th>Net P&amp;L</th><th>Exit reason</th><th>Chart</th></tr></thead><tbody id="trade-rows"></tbody></table></div></div>
+    <div class="trade-history"><h2>Trade history</h2><p class="muted" id="trades-empty">No completed trades yet.</p><div class="table-wrap" id="trade-table" hidden><table><thead><tr><th>Trade</th><th>Side</th><th>Entry</th><th>Exit</th><th>Planned R/R</th><th>Fees</th><th>Net P&amp;L</th><th>Exit reason</th><th>Chart</th><th>AI comments</th></tr></thead><tbody id="trade-rows"></tbody></table></div></div>
   </div>
 </section>
 </main>

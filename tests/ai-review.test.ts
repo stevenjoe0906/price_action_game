@@ -19,11 +19,11 @@ const replay:ReplaySource={
   async future(_,time){return future.filter(b=>b.time>time).slice(0,1000);}
 };
 async function makeTrade(service:GameService,gameId:string,side:"long"|"short"="long"){
-  await service.run("one","place_order",{gameId,side,stopLoss:side==="long"?98:102,riskPercent:.5});
+  await service.run("one","place_order",{gameId,side,stopLoss:side==="long"?98:102,riskPercent:.5,comment:"Entry setup on the revealed chart."});
   await service.run("one","next_bar",{gameId});
-  await service.run("one","close_position",{gameId,fraction:.5});
+  await service.run("one","close_position",{gameId,fraction:.5,comment:"Reduce exposure."});
   await service.run("one","next_bar",{gameId});
-  await service.run("one","close_position",{gameId});
+  await service.run("one","close_position",{gameId,comment:"Setup invalidated."});
 }
 function safe(s:unknown){
   const text=JSON.stringify(s);
@@ -86,6 +86,11 @@ for(const [name,store] of [["SQLite",()=>new SqliteStore(":memory:")],["D1",d1Fi
     assert.deepEqual(await (await apiRequest(new Request(path),service,"one")).json(),full);
     assert.equal((await apiRequest(new Request(path,{method:"POST"}),service,"one")).status,405);
     assert.ok(monitorState(updated).trades.every(t=>t.chartAvailable));
+    assert.deepEqual(monitorState(updated).trades[0].decisions,[
+      {action:"Entry",comment:"Entry setup on the revealed chart.",bar:0},
+      {action:"Partial close",comment:"Reduce exposure.",bar:1},
+      {action:"Close",comment:"Setup invalidated.",bar:2}
+    ]);
   });
 }
 test("SQLite archive survives reopening the database, and losing CAS adds no events",async()=>{
@@ -104,7 +109,7 @@ test("SQLite archive survives reopening the database, and losing CAS adds no eve
 test("archived candle history is not truncated with live visible window",async()=>{
   const service=new GameService(new SqliteStore(":memory:"),replay);
   const {gameId}=await service.start("one",{mode:"classic"});
-  await service.run("one","place_order",{gameId,side:"long",stopLoss:98,riskPercent:.5});
+  await service.run("one","place_order",{gameId,side:"long",stopLoss:98,riskPercent:.5,comment:"Long setup."});
   for(let i=0;i<100;i++)await service.run("one","advance_until",{gameId,maxBars:20});
   await service.run("one","close_position",{gameId});
   const s=await service.get("one",gameId);
@@ -119,12 +124,13 @@ test("legacy unrefreshed trades can be recovered and retained when the chart is 
   const store=new SqliteStore(":memory:"),service=new GameService(store,replay);
   const {gameId}=await service.start("one",{mode:"classic"});
   await makeTrade(service,gameId);
-  const s=await service.get("one",gameId);delete s.review;
+  const s=await service.get("one",gameId);delete s.review;delete s.game.trades[0].decisions;
   const legacyStore=new SqliteStore(":memory:");await legacyStore.create("one",s);
   const legacy=new GameService(legacyStore,replay);
   const trade=s.game.trades[0];
   const before=await legacy.tradeChart("one",gameId,trade.id);
   assert.ok(before);
+  assert.equal(monitorState(await legacy.get("one",gameId)).trades[0].decisions,undefined);
   await legacy.run("one","refresh_chart",{gameId});
   assert.deepEqual(await legacy.tradeChart("one",gameId,trade.id),before);
 });

@@ -47,6 +47,18 @@ function renderLive(force=false){
 function cell(row:HTMLTableRowElement,value:string,cls=""){
   const td=row.insertCell();td.textContent=value;td.className=cls;return td;
 }
+function commentCell(row:HTMLTableRowElement,trade:Trade) {
+  const td=row.insertCell();td.className="decision-cell";
+  if(!trade.decisions?.length){td.textContent="—";td.classList.add("muted");return;}
+  for(const decision of trade.decisions){
+    const item=document.createElement("div"),label=document.createElement("span"),comment=document.createElement("div");
+    item.className="decision";label.className="decision-label";
+    label.textContent=decision.action+" · Bar "+decision.bar+
+      (decision.executionBar!==undefined?" · Filled at "+decision.executionBar:"");
+    comment.className="decision-text";comment.textContent=decision.comment;
+    item.append(label,comment);td.append(item);
+  }
+}
 function renderTrades(trades:Trade[]=[]){
   const body=$<HTMLTableSectionElement>("trade-rows");
   body.replaceChildren();
@@ -63,6 +75,7 @@ function renderTrades(trades:Trade[]=[]){
     button.type="button";button.textContent=t.chartAvailable?"View chart":"Unavailable";
     button.disabled=!t.chartAvailable;button.setAttribute("aria-label","View chart for trade "+t.number);
     button.onclick=()=>void reviewTradeChart(t);td.append(button);
+    commentCell(row,t);
   }
 }
 async function reviewTradeChart(t:Trade,focus=true){

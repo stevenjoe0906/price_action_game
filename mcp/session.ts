@@ -45,6 +45,16 @@ const string = (a: Args, key: string) => {
   if (typeof a[key] !== "string" || !a[key]) throw Error(`${key} is required.`);
   return a[key] as string;
 };
+export const MAX_COMMENT_LENGTH = 1000;
+function decisionComment(a: Args, required: true): string;
+function decisionComment(a: Args, required?: false): string | undefined;
+function decisionComment(a: Args, required = false) {
+  const value = a.comment;
+  if (value === undefined && !required) return undefined;
+  if (typeof value !== "string" || !value.trim() || value.length > MAX_COMMENT_LENGTH)
+    throw Error(`comment must be a non-empty decision summary of at most ${MAX_COMMENT_LENGTH} characters.`);
+  return value.trim();
+}
 const nullable = (a: Args, key: string, fallback: number | null = null) =>
   a[key] === null ? null : a[key] === undefined ? fallback : numeric(a, key);
 function pick<T extends string>(value: unknown, allowed: readonly T[], label: string): T {
@@ -200,7 +210,8 @@ export class GameService {
         case "place_order": {
           const type=pick(a.type??"market",["market","limit","stop","stop-limit"] as const,"order type");
           const input:OrderInput={side:pick(a.side,["long","short"] as const,"side"),type,entry:type==="market"?g.last:numeric(a,"entry"),
-            sl:nullable(a,"stopLoss"),tp:nullable(a,"takeProfit"),risk:numeric(a,"riskPercent",0.5),leverage:numeric(a,"leverage",10)};
+            sl:nullable(a,"stopLoss"),tp:nullable(a,"takeProfit"),risk:numeric(a,"riskPercent",0.5),leverage:numeric(a,"leverage",10),
+            comment:decisionComment(a,true)};
           if(type==="stop-limit")input.limit=numeric(a,"limit");
           if(a.marginPercent!==undefined)input.marginPercent=numeric(a,"marginPercent");
           if(input.sl===null && a.marginPercent===undefined) throw Error("Set stopLoss or explicitly provide marginPercent for an unprotected order.");
@@ -208,7 +219,7 @@ export class GameService {
         }
         case "modify_protection": {
           if(!g.position)throw Error("No open position.");
-          s.game=modifyProtection(g,nullable(a,"stopLoss",g.position.sl),nullable(a,"takeProfit",g.position.tp));return;
+          s.game=modifyProtection(g,nullable(a,"stopLoss",g.position.sl),nullable(a,"takeProfit",g.position.tp),decisionComment(a));return;
         }
         case "cancel_order": {
           const id=integer(a,"orderId",1,Number.MAX_SAFE_INTEGER,0);
@@ -217,7 +228,7 @@ export class GameService {
         }
         case "close_position":
           if(!g.position)throw Error("No open position.");
-          s.game=closePosition(g,numeric(a,"fraction",1));return;
+          s.game=closePosition(g,numeric(a,"fraction",1),decisionComment(a));return;
         case "next_bar": case "advance_until": {
           const count=name==="next_bar"?1:integer(a,"maxBars",1,20,10);
           const level=a.priceLevel===undefined?null:numeric(a,"priceLevel");
