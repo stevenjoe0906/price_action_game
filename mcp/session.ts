@@ -1,0 +1,193 @@
+import {
+  advance, canRefreshChart, cancelOrder, closePosition, createGame, equity,
+  finishChart, finishGame, margin, modifyProtection, refreshChart, submitOrder, unrealized,
+  type Candle, type Game, type OrderInput
+} from "../lib/engine";
+import { DEFAULT_CHALLENGE, drawdownFloor, profitTarget, type GameMode } from "../lib/challenge";
+import { calculateEMA, calculateMACD, calculateRSI } from "../lib/indicators";
+import { randomSession, futureCandles, seconds, INTERVALS, MARKET_SYMBOLS,
+  type MarketSession, type Interval, type MarketSymbol } from "../lib/market";
+
+export type Session = {
+  id: string; revision: number; game: Game; market: MarketSession;
+  visible: Candle[]; buffer: Candle[]; chartNumber: number; updated: number;
+};
+export interface SessionStore {
+  get(owner: string, id: string): Promise<Session | null>;
+  list(owner: string): Promise<Session[]>;
+  create(owner: string, session: Session): Promise<void>;
+  save(owner: string, session: Session, expectedRevision: number): Promise<boolean>;
+}
+export interface ReplaySource {
+  start(interval: Interval, preferredSymbol?: MarketSymbol): Promise<MarketSession>;
+  future(market: MarketSession, cursor: number): Promise<Candle[]>;
+}
+export const marketReplay: ReplaySource = {
+  start: (interval, symbol) => randomSession(interval, undefined, symbol),
+  future: futureCandles,
+};
+
+export type Args = Record<string, unknown>;
+export function numeric(args: Args, key: string, fallback?: number): number {
+  const v = args[key] ?? fallback;
+  if (typeof v !== "number" || !Number.isFinite(v)) throw Error(`${key} must be a finite number.`);
+  return v;
+}
+const integer = (a: Args, key: string, min: number, max: number, fallback: number) => {
+  const n = numeric(a,key,fallback);
+  if (!Number.isInteger(n) || n < min || n > max) throw Error(`${key} must be an integer from ${min} to ${max}.`);
+  return n;
+};
+const string = (a: Args, key: string) => {
+  if (typeof a[key] !== "string" || !a[key]) throw Error(`${key} is required.`);
+  return a[key] as string;
+};
+const nullable = (a: Args, key: string, fallback: number | null = null) =>
+  a[key] === null ? null : a[key] === undefined ? fallback : numeric(a, key);
+function pick<T extends string>(value: unknown, allowed: readonly T[], label: string): T {
+  if (typeof value !== "string" || !allowed.includes(value as T)) throw Error(`Invalid ${label}.`);
+  return value as T;
+}
+const sourceOf = (m: MarketSession) => ({ symbol: m.symbol ?? "BTCUSDT", factor: m.factor, interval: m.interval });
+function saveMarket(m: MarketSession): MarketSession { return {...m, candles: []}; }
+
+// MCP output deliberately omits dates, symbol, normalization factor and future candles.
+// Relative bar indexes are safe to expose even on a refreshed chart.
+export function statistics(s: Session) {
+  const g = s.game, wins=g.trades.filter(t=>t.net>0), losses=g.trades.filter(t=>t.net<0);
+  const grossProfit=wins.reduce((sum,t)=>sum+t.net,0), grossLoss=-losses.reduce((sum,t)=>sum+t.net,0);
+  return { gameId:s.id, mode:g.mode, status:g.status, outcome:g.outcome ?? null,
+    startingBalance:g.startingBalance, balance:g.balance, equity:equity(g),
+    net:g.balance-g.startingBalance, fees:g.fees, totalTrades:g.trades.length,
+    wins:wins.length, losses:losses.length, winRate:g.trades.length ? wins.length/g.trades.length : null,
+    netWinningTrades:grossProfit, netLosingTrades:grossLoss, profitFactor:grossLoss>0?grossProfit/grossLoss:null,
+    maxEquityDrawdown:g.maxEquityDrawdown??null, chartNumber:s.chartNumber,
+    tradeLimit:g.tradeLimit??null, challenge:g.challenge??null };
+}
+const safeTrade = (t: Game["trades"][number]) => {
+  const {source,opened,closed,...result}=t;
+  return result;
+};
+export function state(s: Session, candleCount=100) {
+  const g=s.game, visible=s.visible, latest=visible.at(-1)!;
+  const ema=calculateEMA(visible), macd=calculateMACD(visible), rsi=calculateRSI(visible);
+  const firstBar=g.bars-visible.length+1;
+  return { ...statistics(s), revision:s.revision, interval:s.market.interval,
+    lastPrice:g.last, barsAdvanced:g.bars, normalizedPrices:true,
+    position:g.position ? (({opened,...p})=>p)(g.position) : null,
+    pendingOrders:g.orders, margin:margin(g), unrealized:unrealized(g),
+    challengeFloor:g.challenge?drawdownFloor(g.challenge):null,
+    targetBalance:g.challenge?profitTarget(g.challenge):null,
+    notice:g.notice, latest:{open:latest.open,high:latest.high,low:latest.low,close:latest.close},
+    candles:visible.slice(-candleCount).map((b,i)=>({
+      bar:firstBar+visible.length-Math.min(visible.length,candleCount)+i,
+      open:b.open, high:b.high, low:b.low, close:b.close,
+      ema20:ema[visible.length-Math.min(visible.length,candleCount)+i].value,
+    })),
+    indicators:{ema20:ema.at(-1)?.value,macd:macd.at(-1) ? {macd:macd.at(-1)!.macd,signal:macd.at(-1)!.signal,histogram:macd.at(-1)!.histogram}:null,rsi14:rsi.at(-1)?.value??null}
+  };
+}
+
+export class GameService {
+  constructor(public readonly store: SessionStore, private readonly replay: ReplaySource=marketReplay) {}
+  async get(owner:string,id:string) {
+    const s=await this.store.get(owner,id);
+    if(!s) throw Error("Game not found.");
+    return s;
+  }
+  async start(owner:string,a:Args) {
+    const mode=pick(a.mode??"challenge",["classic","challenge"] as const,"game mode") as GameMode;
+    const interval=pick(a.interval??"5m",INTERVALS,"interval");
+    const symbol=a.symbol===undefined?undefined:pick(a.symbol,MARKET_SYMBOLS,"symbol");
+    const startingBalance=numeric(a,"startingBalance",mode==="challenge"?DEFAULT_CHALLENGE.startingBalance:10000);
+    const challenge=mode==="challenge"?{startingBalance,
+      maxDrawdownPercent:numeric(a,"maxDrawdownPercent",3),targetProfitPercent:numeric(a,"targetProfitPercent",10)}:undefined;
+    const tradeLimit=integer(a,"tradeLimit",5,100,30);
+    // Validate settings before external requests.
+    createGame(100, 0, startingBalance, undefined, challenge, tradeLimit);
+    const m=await this.replay.start(interval,symbol), last=m.candles.at(-1);
+    if (!last || m.candles.length<500) throw Error("Not enough historical candles.");
+    const s:Session={id:crypto.randomUUID(),revision:0,game:createGame(last.close,last.time,startingBalance,sourceOf(m),challenge,tradeLimit),
+      market:saveMarket(m),visible:m.candles,buffer:[],chartNumber:1,updated:Date.now()};
+    await this.store.create(owner,s); return state(s);
+  }
+  async mutate(owner:string,a:Args,fn:(s:Session)=>Promise<void>|void) {
+    const id=string(a,"gameId"), s=await this.get(owner,id);
+    const revision=s.revision;
+    // Optional stale-decision guard; updates always use compare-and-swap.
+    if(a.revision!==undefined && numeric(a,"revision")!==revision) throw Error("Game changed. Read the current state before retrying.");
+    await fn(s);
+    s.revision++; s.updated=Date.now();
+    if(!(await this.store.save(owner,s,revision))) throw Error("Concurrent update; read the current state before retrying.");
+    return state(s);
+  }
+  async run(owner:string,name:string,a:Args):Promise<unknown> {
+    if(name==="start_game") return this.start(owner,a);
+    if(name==="list_games") return (await this.store.list(owner)).map(statistics);
+    if(name==="get_game_state"||name==="resume_game") return state(await this.get(owner,string(a,"gameId")),integer(a,"candleCount",1,500,100));
+    if(name==="get_statistics") return statistics(await this.get(owner,string(a,"gameId")));
+    if(name==="get_trade_history") {
+      const s=await this.get(owner,string(a,"gameId"));
+      const offset=integer(a,"offset",0,100000,0), limit=integer(a,"limit",1,100,30);
+      return {gameId:s.id,total:s.game.trades.length,trades:s.game.trades.slice(offset,offset+limit).map(safeTrade)};
+    }
+    return this.mutate(owner,a,async s=>{
+      const g=s.game;
+      if(name==="refresh_chart") {
+        if(!canRefreshChart(g)) throw Error("Close positions and cancel pending orders before refreshing.");
+        const m=await this.replay.start(pick(a.interval??s.market.interval,INTERVALS,"interval"),a.symbol===undefined?undefined:pick(a.symbol,MARKET_SYMBOLS,"symbol"));
+        const last=m.candles.at(-1);
+        if(!last||m.candles.length<500) throw Error("Not enough historical candles.");
+        s.game=refreshChart(g,last.close,last.time,sourceOf(m));s.market=saveMarket(m);s.visible=m.candles;s.buffer=[];s.chartNumber++;return;
+      }
+      if(name==="finish_game") {if(g.status==="finished") throw Error("Game already finished.");s.game=finishGame(g);s.buffer=[];return;}
+      if(g.status!=="active") throw Error("Game chart is not active. Refresh an ended chart or start a new game.");
+      switch(name) {
+        case "place_order": {
+          const type=pick(a.type??"market",["market","limit","stop","stop-limit"] as const,"order type");
+          const input:OrderInput={side:pick(a.side,["long","short"] as const,"side"),type,entry:type==="market"?g.last:numeric(a,"entry"),
+            sl:nullable(a,"stopLoss"),tp:nullable(a,"takeProfit"),risk:numeric(a,"riskPercent",0.5),leverage:numeric(a,"leverage",10)};
+          if(type==="stop-limit")input.limit=numeric(a,"limit");
+          if(a.marginPercent!==undefined)input.marginPercent=numeric(a,"marginPercent");
+          if(input.sl===null && a.marginPercent===undefined) throw Error("Set stopLoss or explicitly provide marginPercent for an unprotected order.");
+          s.game=submitOrder(g,input);return;
+        }
+        case "modify_protection": {
+          if(!g.position)throw Error("No open position.");
+          s.game=modifyProtection(g,nullable(a,"stopLoss",g.position.sl),nullable(a,"takeProfit",g.position.tp));return;
+        }
+        case "cancel_order": {
+          const id=integer(a,"orderId",1,Number.MAX_SAFE_INTEGER,0);
+          if(!g.orders.some(o=>o.id===id))throw Error("Pending order not found.");
+          s.game=cancelOrder(g,id);return;
+        }
+        case "close_position":
+          if(!g.position)throw Error("No open position.");
+          s.game=closePosition(g,numeric(a,"fraction",1));return;
+        case "next_bar": case "advance_until": {
+          const count=name==="next_bar"?1:integer(a,"maxBars",1,20,10);
+          const level=a.priceLevel===undefined?null:numeric(a,"priceLevel");
+          if(level!==null&&level<=0)throw Error("priceLevel must be positive.");
+          for(let i=0;i<count && s.game.status==="active";i++){
+            if(!s.buffer.length) s.buffer=(await this.replay.future(s.market,s.game.time)).slice(0,1000);
+            const candle=s.buffer.shift();
+            if(!candle){s.game=finishChart(s.game);break;}
+            const old=s.game;
+            // Do not advance past an execution or a user-specified price level.
+            s.game=advance(old,candle);s.visible.push(candle);
+            // Keep enough visible history for indicator warmup and bounded durable storage.
+            if(s.visible.length>2000)s.visible=s.visible.slice(-2000);
+            const duration=seconds(s.market.interval);
+            const end=s.market.endTime??Math.floor(Date.now()/(duration*1000))*duration-duration;
+            if(s.game.status==="active" && candle.time>=end)s.game=finishChart(s.game);
+            if(old.fills.length!==s.game.fills.length || old.orders.length!==s.game.orders.length ||
+              old.orders.some((o,j)=>o.triggered!==s.game.orders[j]?.triggered) ||
+              (level!==null && candle.low<=level && candle.high>=level))break;
+          }
+          return;
+        }
+        default: throw Error("Unknown tool.");
+      }
+    });
+  }
+}

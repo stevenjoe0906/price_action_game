@@ -7,3 +7,6 @@ out/
 public/data/*.zip
 public/data/index.json
 public/data/*.tmp
+dist/
+.generated/
+mcp-data/

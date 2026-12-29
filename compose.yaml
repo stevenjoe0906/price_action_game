@@ -10,3 +10,20 @@ services:
     ports:
       - "${BIND_ADDRESS:-127.0.0.1}:${PORT:-3002}:80"
     restart: unless-stopped
+  mcp:
+    build:
+      context: .
+      dockerfile: Dockerfile.mcp
+    environment:
+      MCP_TOKEN: "${MCP_TOKEN:-}"
+      MCP_ALLOWED_ORIGIN: "${MCP_ALLOWED_ORIGIN:-}"
+      MARKET_DATA_ORIGIN: "http://web"
+    ports:
+      - "127.0.0.1:${MCP_PORT:-3004}:3004"
+    volumes:
+      - mcp-data:/app/data
+    restart: unless-stopped
+    profiles: ["mcp"]
+
+volumes:
+  mcp-data:

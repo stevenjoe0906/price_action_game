@@ -1398,6 +1398,7 @@ export default function TradingGame() {
           </span>
         </a>
         <div className="header-actions">
+          <a className="text-button" href="/ai.html" aria-label="AI Games">AI Games</a>
           <button className="text-button" onClick={() => setModal("rules")}>
             <Icon name="book" />
             <span>How to play</span>
