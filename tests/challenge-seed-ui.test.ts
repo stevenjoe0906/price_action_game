@@ -118,6 +118,9 @@ test("Challenge seed entry confirms temporary rules, leaves preferences intact, 
     await click("Start a new game");
     assert.match(dialog()!.textContent!, /Seeded Challenge/);
     assert.match(dialog()!.textContent!, /7,000\.00/);
+    const confirmation = dialog()!.querySelector(".seed-confirm-parameters")!;
+    assert.doesNotMatch(confirmation.textContent!, /Asset|ETHUSDT/);
+    assert.match(confirmation.textContent!, /5m/);
     assert.equal(requests, 0);
     await click("Cancel", dialog()!);
     assert.equal(dialog(), null);
@@ -130,9 +133,13 @@ test("Challenge seed entry confirms temporary rules, leaves preferences intact, 
     assert.equal(loadActiveGame()!.game.startingBalance, 7000);
     assert.deepEqual(loadActiveGame()!.candles, candles);
     assert.equal(button("Refresh chart").disabled, true);
-    assert.match(
+    assert.doesNotMatch(
       doc.querySelector(".temporary-challenge-parameters")!.textContent!,
-      /ETHUSDT/,
+      /Asset|ETHUSDT/,
+    );
+    assert.match(
+      doc.querySelector(".instrument")!.textContent!,
+      /Hidden market/,
     );
     assert.equal(
       doc.querySelector<HTMLInputElement>('[aria-label="Current chart seed"]')!
@@ -157,6 +164,14 @@ test("Challenge seed entry confirms temporary rules, leaves preferences intact, 
       seed,
     );
     assert.equal(requests, 1);
+    assert.doesNotMatch(
+      doc.querySelector(".temporary-challenge-parameters")!.textContent!,
+      /Asset|ETHUSDT/,
+    );
+    assert.match(
+      doc.querySelector(".instrument")!.textContent!,
+      /Hidden market/,
+    );
   } finally {
     await act(async () => root.unmount());
     for (const [k, d] of old)

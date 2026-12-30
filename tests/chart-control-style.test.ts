@@ -118,3 +118,30 @@ test("R multiple and its hidden placeholder retain identical fixed width as the 
     dom.window.close();
   }
 });
+
+test("modal action buttons have aligned tops and matching dimensions in confirmation and journal", () => {
+  const css = readFileSync("app/globals.css", "utf8");
+  const dom = new JSDOM(`<style>${css}</style><div class="modal">
+    <div class="restart-actions"><button class="secondary-button">Cancel</button><button class="primary-button">Start game</button></div>
+    <div class="summary-export"><button class="primary-button">Export journal (ZIP)</button><button class="secondary-button">Share card</button><button class="secondary-button">Export CSVs</button></div>
+  </div>`);
+  try {
+    for (const row of dom.window.document.querySelectorAll(
+      ".restart-actions, .summary-export",
+    )) {
+      assert.equal(dom.window.getComputedStyle(row).alignItems, "stretch");
+      for (const button of row.querySelectorAll("button")) {
+        const style = dom.window.getComputedStyle(button);
+        assert.equal(style.marginTop, "0px");
+        assert.equal(style.marginBottom, "0px");
+        assert.equal(style.minHeight, "44px");
+        assert.equal(style.fontSize, "15px");
+        assert.equal(style.lineHeight, "1.25");
+        assert.equal(style.paddingTop, "10px");
+        assert.equal(style.paddingBottom, "10px");
+      }
+    }
+  } finally {
+    dom.window.close();
+  }
+});

@@ -378,7 +378,7 @@ abandoned. The seed and chart history are retained in the game record.
 AI players can use the same seed via MCP:
 
 ```json
-{"seed":"PA1-<copied seed>"}
+{"seed":"<copied seed>"}
 ```
 
 Pass this object to `start_game` in Challenge mode. The seed overrides any
@@ -386,7 +386,10 @@ supplied chart, balance, drawdown and target values; `place_order` risk and
 leverage remain caller-controlled. `get_statistics` and game state include the
 current seed and chart seed history; `refresh_chart` rejects seeded Challenges.
 
-Seeds are versioned portable configurations, not security tokens. They encode
+New seeds are compact Base64URL binary configurations (typically 46 characters),
+with an internal version and no visible prefix. Older PA1- seeds are still accepted.
+The asset remains hidden in the confirmation and active challenge parameters.
+Seeds are portable configurations, not security tokens. They encode
 historical market identifiers and an initial candle fingerprint to detect data
 changes. Both runtimes need the corresponding Binance historical data. If it is
 missing or the initial candles differ, the game rejects the seed instead of

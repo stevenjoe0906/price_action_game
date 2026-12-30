@@ -2315,7 +2315,7 @@ export default function TradingGame() {
             {game?.seeded && game.challenge && session && (
               <div className="temporary-challenge-parameters">
                 <h3>Shared challenge parameters</h3>
-                <ChallengeParameters challenge={game.challenge} symbol={session.symbol ?? "BTCUSDT"} interval={session.interval} />
+                <ChallengeParameters challenge={game.challenge} interval={session.interval} />
               </div>
             )}
             <div className="game-actions">
@@ -2379,7 +2379,7 @@ export default function TradingGame() {
         <Modal title="Seeded Challenge" close={() => { setModal(null); setPendingSeed(null); }}>
           <p>This seed restores a shared historical chart and Challenge rules, so you can trade under the same conditions as other players.</p>
           <div className="seed-confirm-parameters">
-            <ChallengeParameters challenge={pendingSeed.decoded.challenge} symbol={pendingSeed.decoded.symbol} interval={pendingSeed.decoded.interval} />
+            <ChallengeParameters challenge={pendingSeed.decoded.challenge} interval={pendingSeed.decoded.interval} />
           </div>
           <p className="modal-note">These parameters apply only to this game. Your saved settings and personal risk management are unchanged. Chart refresh is disabled.</p>
           <div className="restart-actions">
@@ -3049,11 +3049,10 @@ export default function TradingGame() {
     </main>
   );
 }
-function ChallengeParameters({ challenge, symbol, interval }: {
-  challenge: import("@/lib/challenge").ChallengeConfig; symbol: string; interval: Interval;
+function ChallengeParameters({ challenge, interval }: {
+  challenge: import("@/lib/challenge").ChallengeConfig; interval: Interval;
 }) {
   return <>
-    <Detail label="Asset" value={symbol} />
     <Detail label="Interval" value={interval} />
     <Detail label="Starting balance" value={`$${money(challenge.startingBalance)}`} />
     <Detail label="Max drawdown" value={`${challenge.maxDrawdownPercent}% ($${money(challenge.startingBalance - drawdownFloor(challenge))})`} />

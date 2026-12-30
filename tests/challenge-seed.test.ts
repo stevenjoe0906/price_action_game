@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { strToU8, zipSync } from "fflate";
 import {
   attachChallengeSeed,
+  candleFingerprint,
+  type ChallengeSeed,
   decodeChallengeSeed,
   encodeChallengeSeed,
   verifySeedCandles,
@@ -10,6 +12,8 @@ import {
 import {
   configureArchiveFetch,
   futureCandles,
+  monthsBetween,
+  type MarketSession,
   randomSession,
   restoreSeedSession,
 } from "../lib/market";
@@ -24,6 +28,124 @@ import { SqliteStore } from "../mcp/sqlite";
 import { tools } from "../mcp/protocol";
 import { summarize } from "../lib/storage";
 import { summaryCsv } from "../lib/game-export";
+
+// Independent implementation of the original PA1 JSON wire format, so
+// compatibility tests do not depend on the new encoder.
+function legacySeed(seed: ChallengeSeed): string {
+  const mask =
+    seed.source === "local"
+      ? monthsBetween(seed.start, seed.endTime)
+          .map((m) => (seed.months!.includes(m) ? "1" : "0"))
+          .join("")
+      : null;
+  const fields = [
+    seed.symbol,
+    seed.interval,
+    seed.source,
+    seed.start,
+    seed.cursor,
+    seed.endTime,
+    seed.count,
+    seed.factor,
+    seed.fingerprint,
+    seed.challenge.startingBalance,
+    seed.challenge.maxDrawdownPercent,
+    seed.challenge.targetProfitPercent,
+    mask,
+  ];
+  return "PA1-" + Buffer.from(JSON.stringify(fields)).toString("base64url");
+}
+
+test("binary seeds are short, versioned internally, lossless and compatible with PA1", () => {
+  const first = Date.UTC(2023, 0, 1) / 1000;
+  const endTime = Date.UTC(2026, 10, 30) / 1000;
+  const candles = Array.from({ length: 600 }, (_, i) => ({
+    time: first + i * 300,
+    open: 100,
+    close: 100,
+    high: 101,
+    low: 99,
+  }));
+  const months = monthsBetween(first, endTime);
+  const market: MarketSession = {
+    symbol: "BTCUSDT",
+    interval: "5m",
+    source: "local",
+    factor: 0.004896895857715794,
+    candles,
+    cursor: candles.at(-1)!.time,
+    endTime,
+    months,
+  };
+  const challenge = {
+    startingBalance: 5000,
+    maxDrawdownPercent: 3,
+    targetProfitPercent: 10,
+  };
+  const seed = encodeChallengeSeed(market, challenge);
+  assert.equal(seed.length, 46);
+  assert.match(seed, /^[A-Za-z0-9_-]+$/);
+  assert.ok(!seed.startsWith("PA1-"));
+  const decoded = decodeChallengeSeed(seed);
+  assert.deepEqual(decoded, {
+    symbol: market.symbol,
+    interval: market.interval,
+    source: market.source,
+    start: first,
+    cursor: market.cursor,
+    endTime,
+    count: 600,
+    factor: market.factor,
+    fingerprint: candleFingerprint(candles),
+    months,
+    challenge,
+  });
+  assert.equal(Buffer.from(seed, "base64url")[0], 2);
+  assert.deepEqual(decodeChallengeSeed(legacySeed(decoded)), decoded);
+  assert.equal(encodeChallengeSeed(market, challenge), seed);
+
+  const sparse = {
+    ...market,
+    months: months.filter((_, i) => i !== 3 && i !== 17),
+  };
+  const precise = {
+    ...challenge,
+    maxDrawdownPercent: 3.141592653589793,
+    targetProfitPercent: 2.718281828459045,
+  };
+  const sparseSeed = encodeChallengeSeed(sparse, precise);
+  const restored = decodeChallengeSeed(sparseSeed);
+  assert.deepEqual(restored.months, sparse.months);
+  assert.deepEqual(restored.challenge, precise);
+  assert.equal(restored.factor, market.factor);
+  assert.deepEqual(decodeChallengeSeed(legacySeed(restored)), restored);
+  const api = decodeChallengeSeed(
+    encodeChallengeSeed(
+      { ...market, source: "api", months: undefined },
+      challenge,
+    ),
+  );
+  assert.equal(api.source, "api");
+  assert.equal(api.months, undefined);
+
+  const mutate = (change: (bytes: Buffer) => void) => {
+    const bytes = Buffer.from(seed, "base64url");
+    change(bytes);
+    return bytes.toString("base64url");
+  };
+  for (const invalid of [
+    seed.slice(0, -2),
+    seed + "AA",
+    mutate((b) => (b[0] = 3)),
+    mutate((b) => (b[1] |= 0x80)),
+    mutate((b) => (b[1] = 0x47)),
+    mutate((b) => (b[33] = 1)),
+    mutate((b) => b.fill(0, 16, 24)),
+    "PA1-xxx",
+  ]) {
+    assert.throws(() => decodeChallengeSeed(invalid), /seed/i);
+  }
+});
 
 test("website and MCP restore the identical shared Challenge chart, rules and future bars", async () => {
   const challenge = {
@@ -53,6 +175,9 @@ test("website and MCP restore the identical shared Challenge chart, rules and fu
     const seed = encodeChallengeSeed(market, challenge);
     const decoded = decodeChallengeSeed(seed);
     assert.deepEqual(decoded.challenge, challenge);
+    assert.equal(seed.length, 46);
+    const oldSeed = legacySeed(decoded);
+    assert.deepEqual(decodeChallengeSeed(oldSeed), decoded);
     const restored = await restoreSeedSession(decoded);
     verifySeedCandles(decoded, restored);
     assert.deepEqual(restored.candles, market.candles);
@@ -115,6 +240,13 @@ test("website and MCP restore the identical shared Challenge chart, rules and fu
     assert.equal(result.startingBalance, 7000);
     const saved = await service.get("friend", result.gameId);
     assert.deepEqual(saved.visible, market.candles);
+    const legacy = await service.start("friend", { seed: oldSeed });
+    assert.deepEqual(
+      (await service.get("friend", legacy.gameId)).visible,
+      market.candles,
+    );
+    assert.deepEqual(legacy.challenge, challenge);
+    assert.equal(legacy.seeded, true);
     await assert.rejects(
       service.run("friend", "refresh_chart", { gameId: result.gameId }),
       /seeded/,
