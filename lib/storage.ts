@@ -61,6 +61,9 @@ type LegacyTurn = {
   symbol?: TradeSource["symbol"];
 };
 export type Summary = {
+  seed?: string;
+  seeded?: boolean;
+  chartSeeds?: string[];
   mode?: GameMode;
   challenge?: ChallengeConfig;
   outcome?: ChallengeOutcome;
@@ -204,6 +207,7 @@ export function summarize(g: Game, id?: string): Summary {
       `${Date.now()}-${Math.random().toString(36).slice(2)}`,
     date: new Date().toISOString(),
     mode: modeOf(g),
+    ...(g.seed ? { seed: g.seed, seeded: !!g.seeded, chartSeeds: g.chartSeeds } : {}),
     ...(g.challenge
       ? {
           challenge: { ...g.challenge },

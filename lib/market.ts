@@ -1,6 +1,7 @@
 import { unzipSync, strFromU8 } from "fflate";
 import type { Candle } from "./engine";
 import markets from "./markets.json";
+import type { ChallengeSeed } from "./challenge-seed";
 export const INTERVALS = ["5m", "15m", "30m", "1h", "4h", "1d"] as const;
 export type Interval = (typeof INTERVALS)[number];
 export const seconds = (interval: Interval) =>
@@ -441,6 +442,52 @@ async function symbolSession(
   }
   throw new InsufficientHistoryError();
 }
+
+/** Freeze the available history boundary for a shareable Challenge chart. */
+export function pinChartEnd(session: MarketSession): MarketSession {
+  const duration = seconds(session.interval);
+  return { ...session, endTime: session.endTime ??
+    Math.floor(Date.now() / (duration * 1000)) * duration - duration };
+}
+
+export function monthsBetween(start: number, end: number): string[] {
+  const months: string[] = [];
+  const d = new Date(monthOf(start) + "-01T00:00:00Z");
+  const last = monthOf(end);
+  while (d.toISOString().slice(0, 7) <= last) {
+    months.push(d.toISOString().slice(0, 7));
+    d.setUTCMonth(d.getUTCMonth() + 1);
+  }
+  return months;
+}
+
+/** Load precisely the original visible range, without random selection or fallback.
+ * The caller verifies the initial fingerprint before committing any new game. */
+export async function restoreSeedSession(seed: ChallengeSeed, onProgress?: (message: string) => void): Promise<MarketSession> {
+  const { symbol, interval, source, factor, start, cursor, count, endTime } = seed;
+  onProgress?.("Loading shared historical chart…");
+  let candles: Candle[];
+  let months: string[] | undefined;
+  if (source === "local") {
+    months = seed.months;
+    if (!months?.length) throw Error("The shared chart's archive range is invalid.");
+    const history = monthsBetween(start, cursor).filter(m => months!.includes(m));
+    // Bounded parallel archive loading, just like randomSession.
+    const rows: Candle[] = [];
+    for (let i = 0; i < history.length; i += 4) {
+      rows.push(...(await Promise.all(history.slice(i, i + 4).map(m => localMonth(m, interval, symbol)))).flat());
+    }
+    candles = normalize(rows.filter(c => c.time >= start && c.time <= cursor), factor);
+  } else {
+    candles = convert(await request({
+      interval, endTime: String((cursor + seconds(interval)) * 1000 - 1), limit: String(count)
+    }, symbol), factor).filter(c => c.time >= start && c.time <= cursor);
+  }
+  if (candles.length !== count || candles[0]?.time !== start || candles.at(-1)?.time !== cursor)
+    throw Error("The shared chart's historical data is unavailable or has changed.");
+  return { symbol, interval, source, factor, cursor, endTime, candles, ...(months ? { months } : {}) };
+}
+
 export async function futureCandles(
   session: MarketSession,
   cursor: number,
@@ -481,6 +528,7 @@ export async function futureCandles(
     ).filter((c) => c.time > cursor);
   }
   candles = candles
+    .filter(c => session.endTime === undefined || c.time <= session.endTime)
     .sort((a, b) => a.time - b.time)
     .filter((c, i, a) => i === 0 || c.time !== a[i - 1].time);
   const duration = seconds(session.interval);

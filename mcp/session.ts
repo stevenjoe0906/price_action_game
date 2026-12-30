@@ -5,9 +5,10 @@ import {
 } from "../lib/engine";
 import { DEFAULT_CHALLENGE, drawdownFloor, profitTarget, type GameMode } from "../lib/challenge";
 import { calculateEMA, calculateMACD, calculateRSI } from "../lib/indicators";
-import { randomSession, futureCandles, seconds, INTERVALS, MARKET_SYMBOLS,
+import { randomSession, futureCandles, restoreSeedSession, pinChartEnd, seconds, INTERVALS, MARKET_SYMBOLS,
   type MarketSession, type Interval, type MarketSymbol } from "../lib/market";
 
+import { attachChallengeSeed, decodeChallengeSeed, verifySeedCandles, type ChallengeSeed } from "../lib/challenge-seed";
 import { chartExecutions, combineEvents, eventOf, hasLegacyReview, legacyReview, revealedBars, reviewFocus, type ChartEvent, type ReviewIndex } from "./review";
 
 export type Session = {
@@ -24,10 +25,12 @@ export interface SessionStore {
 export interface ReplaySource {
   start(interval: Interval, preferredSymbol?: MarketSymbol): Promise<MarketSession>;
   future(market: MarketSession, cursor: number): Promise<Candle[]>;
+  restore?(seed: ChallengeSeed): Promise<MarketSession>;
 }
 export const marketReplay: ReplaySource = {
   start: (interval, symbol) => randomSession(interval, undefined, symbol),
   future: futureCandles,
+  restore: restoreSeedSession,
 };
 
 export type Args = Record<string, unknown>;
@@ -64,7 +67,8 @@ function pick<T extends string>(value: unknown, allowed: readonly T[], label: st
 const sourceOf = (m: MarketSession) => ({ symbol: m.symbol ?? "BTCUSDT", factor: m.factor, interval: m.interval });
 function saveMarket(m: MarketSession): MarketSession { return {...m, candles: []}; }
 
-// MCP output deliberately omits dates, symbol, normalization factor and future candles.
+// MCP output omits raw dates, symbol, normalization factor and future candles.
+// An optional shareable seed encodes the chart configuration (not an anti-cheat secret).
 // Relative bar indexes are safe to expose even on a refreshed chart.
 export function statistics(s: Session) {
   const g = s.game, wins=g.trades.filter(t=>t.net>0), losses=g.trades.filter(t=>t.net<0);
@@ -75,7 +79,8 @@ export function statistics(s: Session) {
     wins:wins.length, losses:losses.length, winRate:g.trades.length ? wins.length/g.trades.length : null,
     netWinningTrades:grossProfit, netLosingTrades:grossLoss, profitFactor:grossLoss>0?grossProfit/grossLoss:null,
     maxEquityDrawdown:g.maxEquityDrawdown??null, chartNumber:s.chartNumber,
-    tradeLimit:g.tradeLimit??null, challenge:g.challenge??null };
+    tradeLimit:g.tradeLimit??null, challenge:g.challenge??null,
+    ...(g.seed ? {seed:g.seed, seeded:!!g.seeded, chartSeeds:g.chartSeeds} : {}) };
 }
 export const safeTrade = (t: Game["trades"][number]) => {
   const {source,opened,closed,...result}=t;
@@ -130,17 +135,24 @@ export class GameService {
   }
   async start(owner:string,a:Args) {
     const mode=pick(a.mode??"challenge",["classic","challenge"] as const,"game mode") as GameMode;
-    const interval=pick(a.interval??"5m",INTERVALS,"interval");
-    const symbol=a.symbol===undefined?undefined:pick(a.symbol,MARKET_SYMBOLS,"symbol");
-    const startingBalance=numeric(a,"startingBalance",mode==="challenge"?DEFAULT_CHALLENGE.startingBalance:10000);
-    const challenge=mode==="challenge"?{startingBalance,
-      maxDrawdownPercent:numeric(a,"maxDrawdownPercent",3),targetProfitPercent:numeric(a,"targetProfitPercent",10)}:undefined;
+    const seed=a.seed === undefined ? undefined : decodeChallengeSeed(a.seed);
+    if(seed && mode !== "challenge") throw Error("Seeds are only supported in Challenge mode.");
+    const interval=seed?.interval ?? pick(a.interval??"5m",INTERVALS,"interval");
+    const symbol=seed?.symbol ?? (a.symbol===undefined?undefined:pick(a.symbol,MARKET_SYMBOLS,"symbol"));
+    const startingBalance=seed?.challenge.startingBalance ?? numeric(a,"startingBalance",mode==="challenge"?DEFAULT_CHALLENGE.startingBalance:10000);
+    const challenge=seed?.challenge ?? (mode==="challenge"?{startingBalance,
+      maxDrawdownPercent:numeric(a,"maxDrawdownPercent",3),targetProfitPercent:numeric(a,"targetProfitPercent",10)}:undefined);
     const tradeLimit=integer(a,"tradeLimit",5,100,30);
     // Validate settings before external requests.
     createGame(100, 0, startingBalance, undefined, challenge, tradeLimit);
-    const m=await this.replay.start(interval,symbol), last=m.candles.at(-1);
+    if(seed && !this.replay.restore) throw Error("Shared historical charts are unavailable.");
+    let m=seed ? await this.replay.restore!(seed) : await this.replay.start(interval,symbol);
+    if(seed) verifySeedCandles(seed,m);
+    if(challenge) m=pinChartEnd(m);
+    const last=m.candles.at(-1);
     if (!last || m.candles.length<500) throw Error("Not enough historical candles.");
-    const s:Session={id:crypto.randomUUID(),revision:0,game:createGame(last.close,last.time,startingBalance,sourceOf(m),challenge,tradeLimit),
+    const game=attachChallengeSeed(createGame(last.close,last.time,startingBalance,sourceOf(m),challenge,tradeLimit),m,seed?(a.seed as string).trim():undefined);
+    const s:Session={id:crypto.randomUUID(),revision:0,game,
       market:saveMarket(m),visible:m.candles,buffer:[],chartNumber:1,updated:Date.now(),review:{fillStart:0,trades:{}}};
     await this.store.create(owner,s,eventOf(s,revealedBars(s),[])); return state(s);
   }
@@ -198,11 +210,13 @@ export class GameService {
     return this.mutate(owner,a,async s=>{
       const g=s.game;
       if(name==="refresh_chart") {
+        if(g.seeded) throw Error("Refresh is disabled for seeded challenges.");
         if(!canRefreshChart(g)) throw Error("Close positions and cancel pending orders before refreshing.");
-        const m=await this.replay.start(pick(a.interval??s.market.interval,INTERVALS,"interval"),a.symbol===undefined?undefined:pick(a.symbol,MARKET_SYMBOLS,"symbol"));
+        let m=await this.replay.start(pick(a.interval??s.market.interval,INTERVALS,"interval"),a.symbol===undefined?undefined:pick(a.symbol,MARKET_SYMBOLS,"symbol"));
+        if(g.challenge) m=pinChartEnd(m);
         const last=m.candles.at(-1);
         if(!last||m.candles.length<500) throw Error("Not enough historical candles.");
-        s.game=refreshChart(g,last.close,last.time,sourceOf(m));s.market=saveMarket(m);s.visible=m.candles;s.buffer=[];s.chartNumber++;return;
+        s.game=attachChallengeSeed(refreshChart(g,last.close,last.time,sourceOf(m)),m);s.market=saveMarket(m);s.visible=m.candles;s.buffer=[];s.chartNumber++;return;
       }
       if(name==="finish_game") {if(g.status==="finished") throw Error("Game already finished.");s.game=finishGame(g);s.buffer=[];return;}
       if(g.status!=="active") throw Error("Game chart is not active. Refresh an ended chart or start a new game.");

@@ -362,3 +362,37 @@ Deploy `dist/server/index.js` using the Sites workflow and `.openai/hosting.json
 `advance_until` advances at most 20 candles, stopping on an execution, order trigger, specified price touch or terminal state. Optional `revision` rejects stale decisions and compare-and-swap prevents concurrent double advancement. State returns normalized prices, relative bar numbers, and already revealed candles only. The chart PNG is derived only from revealed candles. A new random chart can be loaded once flat with no pending orders. Game settings and execution behavior are shared with the existing engine.
 
 `place_order` requires a non-empty `comment` (up to 1,000 characters): a brief decision summary, including the price-action setup and order/stop placement. `modify_protection` and `close_position` accept the same optional field for adjustments and full/partial exits. Comments are recorded when the action is submitted, not retrospectively; pending orders retain their rationale and placement bar when filled. The AI monitor's **AI comments** column and `get_trade_history` show the recorded decision history for each completed position cycle. System-triggered exits retain their original exit reason and older trades without comments display a dash. Existing clients must refresh their MCP tool schemas to include the new required argument.
+
+### Share a Challenge chart with a seed
+
+Every new random Challenge chart has a copyable seed in the right panel. Refreshing
+a random Challenge creates a new seed without resetting the account. To replay a
+shared chart, select Challenge on the prepare screen (or the next-game controls
+after completing a game), paste the seed beside the start button, and confirm the
+temporary balance, max drawdown and profit target. The same historical candle
+range and normalization factor are restored; personal preferences and order risk
+are unchanged. Seeded Challenges cannot refresh the chart. If the historical range
+is exhausted without passing or failing, the seeded Challenge is archived as
+abandoned. The seed and chart history are retained in the game record.
+
+AI players can use the same seed via MCP:
+
+```json
+{"seed":"<copied seed>"}
+```
+
+Pass this object to `start_game` in Challenge mode. The seed overrides any
+supplied chart, balance, drawdown and target values; `place_order` risk and
+leverage remain caller-controlled. `get_statistics` and game state include the
+current seed and chart seed history; `refresh_chart` rejects seeded Challenges.
+
+New seeds are compact Base64URL binary configurations (typically 46 characters),
+with an internal version and no visible prefix. Older PA1- seeds are still accepted.
+The asset remains hidden in the confirmation and active challenge parameters.
+Seeds are portable configurations, not security tokens. They encode
+historical market identifiers and an initial candle fingerprint to detect data
+changes. Both runtimes need the corresponding Binance historical data. If it is
+missing or the initial candles differ, the game rejects the seed instead of
+substituting a random chart. Future historical provider revisions may still
+affect replay. Friendly competitions rely on players not decoding the seed to
+look ahead.

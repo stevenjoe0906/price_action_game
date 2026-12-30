@@ -3148,7 +3148,7 @@ select {
 .summary-export {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: stretch;
   gap: 10px;
   margin-bottom: 20px;
 }
@@ -3309,6 +3309,7 @@ select {
 .restart-actions {
   display: flex;
   justify-content: flex-end;
+  align-items: stretch;
   flex-wrap: wrap;
   gap: 10px;
   margin-top: 20px;
@@ -3761,4 +3762,85 @@ select {
     margin-top: 4px;
     font-size: 0.8125rem;
   }
+}
+
+/* Optional Challenge seed controls; Classic's button layout remains unchanged. */
+.seed-controls-none { display: contents; }
+.seed-start-row, .challenge-seed-copy {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.seed-start-row { width: min(36rem, 100%); }
+.seed-start-row > input, .challenge-seed-copy > input {
+  flex: 1 1 0;
+  min-width: 0;
+  width: 0;
+  font: inherit;
+  color: var(--text);
+  background: var(--panel-raised);
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  padding: 9px;
+}
+.seed-start-row > button, .challenge-seed-copy > button {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+.sidebar-seed-row { width: 100%; }
+.sidebar-seed-row > button { width: auto; min-height: 44px; }
+.seed-controls-none > .sidebar-action { flex: 1 1 auto; width: auto; min-height: 44px; }
+.prepare-seed-tip {
+  width: min(36rem, 100%);
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+.challenge-seed-section {
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  margin-top: 8px;
+  padding: 14px 17px;
+}
+.challenge-seed-section h3 { font-size: 0.925rem; font-weight: 500; margin: 0 0 6px; }
+.challenge-seed-tip {
+  color: var(--muted);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  margin: 0 0 10px;
+}
+.challenge-seed-copies { padding: 8px 17px; }
+.challenge-seed-section .challenge-seed-copies { padding: 0; }
+.challenge-seed-section + .temporary-challenge-parameters { border-top: 0; }
+.challenge-seed-copy + .challenge-seed-copy { margin-top: 6px; }
+.temporary-challenge-parameters {
+  border-top: 1px solid var(--border);
+  padding: 8px 17px;
+}
+.temporary-challenge-parameters h3 { font-size: 0.875rem; font-weight: 500; margin: 4px 0 8px; }
+.temporary-challenge-parameters .detail, .seed-confirm-parameters .detail {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  padding: 5px 0;
+}
+.seed-confirm-parameters { margin: 12px 0; }
+@media (max-width: 540px) {
+  .seed-start-row:not(.sidebar-seed-row) { flex-wrap: wrap; }
+  .seed-start-row:not(.sidebar-seed-row) > input { flex-basis: 100%; width: 100%; }
+  .seed-start-row:not(.sidebar-seed-row) > button { flex: 1; }
+}
+
+/* Action rows inside floating windows: match primary and secondary button
+   dimensions, and override the margin intended for standalone primary actions. */
+.modal .restart-actions > button,
+.modal .summary-export > button {
+  margin: 0;
+  min-height: 44px;
+  padding: 10px 14px;
+  font-size: 0.9375rem;
+  line-height: 1.25;
 }
