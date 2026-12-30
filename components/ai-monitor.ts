@@ -10,12 +10,18 @@ const $=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(
 const money=(n:number)=>n.toLocaleString("en-US",{style:"currency",currency:"USD",maximumFractionDigits:2});
 const fmt=(n:number|null|undefined)=>n==null?"—":n.toFixed(4);
 const theme=():Theme=>document.documentElement.dataset.theme==="light"?"light":"dark";
-let token="",selected:string|null=null,current:Session|null=null,loading=false,page=0;
+// Poll one active game independently of the more expensive paginated list.
+const LIVE_POLL_MS=1000, LIST_POLL_MS=6000;
+let token="",selected:string|null=null,current:Session|null=null,listLoading=false,page=0;
+let detailGeneration:number|null=null;
 let chart:MonitorChart|null=null,review:ReviewChart|null=null,reviewTrade:Trade|null=null,reviewRequest=0;
 let generation=0,renderedRevision=-1,reviewRevision=-1,reviewPending=false;
 class ApiError extends Error {constructor(public status:number,message:string){super(message);}}
-async function get<T>(path:string):Promise<T>{
+function get<T>(path:string):Promise<T>;
+function get<T>(path:string,allowUnchanged:true):Promise<T|null>;
+async function get<T>(path:string,allowUnchanged=false):Promise<T|null>{
   const res=await fetch(path,{headers:token?{Authorization:"Bearer "+token}:{},cache:"no-store"});
+  if(allowUnchanged&&res.status===204)return null;
   if(!res.ok) throw new ApiError(res.status,res.status===401?"Authentication required.":res.status===404?
     (path==="/api/ai/games?offset=0"?"MCP service unavailable. Enable the MCP Docker profile or open the hosted Site.":"Chart or game unavailable."):"Request failed ("+res.status+").");
   return res.json();
@@ -100,8 +106,15 @@ async function reviewTradeChart(t:Trade,focus=true){
   finally{if(req===reviewRequest)reviewPending=false;}
 }
 async function detail(id:string,gen:number){
-  const s=await get<Session>("/api/ai/games/"+encodeURIComponent(id));
+  const previousRevision=current?.revision;
+  const path="/api/ai/games/"+encodeURIComponent(id)+(previousRevision===undefined?"":"?sinceRevision="+previousRevision);
+  const s=await get<Session>(path,true);
   if(selected!==id||gen!==generation)return;
+  // Unchanged sessions need no chart data, chart redraw, or DOM rebuild.
+  if(!s||s.revision===current?.revision){
+    if(current)refreshReview(current.chartNumber);
+    return;
+  }
   const previousChart=current?.chartNumber;
   current=s;$("empty").hidden=true;$("detail").hidden=false;
   $("title").textContent=(s.mode==="challenge"?"Challenge":"Classic")+" · "+s.interval;
@@ -116,9 +129,24 @@ async function detail(id:string,gen:number){
   renderTrades(s.trades);renderLive();
   // Refresh only the currently evolving replay. setData keeps the user's
   // viewport, while a deliberate View chart click focuses a trade again.
-  if(review&&reviewTrade&&!reviewPending&&reviewRevision!==s.revision&&
-      (review.chartNumber===s.chartNumber||review.chartNumber===previousChart))
-    await reviewTradeChart(reviewTrade,false);
+  refreshReview(previousChart);
+}
+function refreshReview(previousChart?:number){
+  if(current&&review&&reviewTrade&&!reviewPending&&reviewRevision!==current.revision&&
+      (review.chartNumber===current.chartNumber||review.chartNumber===previousChart))
+    void reviewTradeChart(reviewTrade,false);
+}
+function reportError(e:unknown){
+  status(e instanceof Error?e.message:"Unable to load sessions.");
+  $("auth").hidden=!(e instanceof ApiError&&e.status===401);
+}
+async function refreshDetail(){
+  const id=selected,gen=generation;
+  if(!id||detailGeneration===gen)return;
+  detailGeneration=gen;
+  try{await detail(id,gen);}
+  catch(e){if(gen===generation)reportError(e);}
+  finally{if(detailGeneration===gen)detailGeneration=null;}
 }
 function select(id:string|null){
   if(id===selected)return;
@@ -128,9 +156,12 @@ function select(id:string|null){
   // Keep the chart instance; its next distinct key resets the viewport.
   $("detail").hidden=true;$("empty").hidden=false;
   $("empty").textContent=id?"Loading session…":"Start a simulated game through the Price Action Game MCP plugin, then select that session here.";
+  for(const button of $("games").querySelectorAll<HTMLButtonElement>("button.game"))
+    button.setAttribute("aria-current",String(button.dataset.gameId===id));
+  if(id)void refreshDetail();
 }
-async function refresh(){
-  if(loading)return;loading=true;
+async function refreshGames(){
+  if(listLoading)return;listLoading=true;
   const requestPage=page;
   try {
     const games=await get<Summary[]>("/api/ai/games?offset="+(requestPage*50));
@@ -140,19 +171,19 @@ async function refresh(){
     $("games").replaceChildren();
     for(const g of games){
       const b=document.createElement("button"),strong=document.createElement("strong"),small=document.createElement("span");
-      b.className="game";b.setAttribute("aria-current",String(g.gameId===selected));
+      b.className="game";b.dataset.gameId=g.gameId;b.setAttribute("aria-current",String(g.gameId===selected));
       strong.textContent=(g.mode==="challenge"?"Challenge":"Classic")+" · "+(g.outcome||g.status);
       small.className="muted";small.textContent=money(g.net)+" · "+g.totalTrades+" trades";
-      b.append(strong,small);b.onclick=()=>{select(g.gameId);void refresh();};$("games").append(b);
+      b.append(strong,small);b.onclick=()=>select(g.gameId);$("games").append(b);
     }
     $("pagination").hidden=page===0&&games.length<50;
     $<HTMLButtonElement>("previous-page").disabled=page===0;
     $<HTMLButtonElement>("next-page").disabled=games.length<50;
     $("page-number").textContent=String(page+1);
-    if(selected)await detail(selected,generation);
-  }catch(e){status(e instanceof Error?e.message:"Unable to load sessions.");$("auth").hidden=!(e instanceof ApiError&&e.status===401);}
-  finally{loading=false;if(requestPage!==page)void refresh();else if(selected&&!current&&$("message").textContent==="")void refresh();}
+  }catch(e){reportError(e);}
+  finally{listLoading=false;if(requestPage!==page)void refreshGames();}
 }
+function refresh(){void refreshDetail();void refreshGames();}
 $("refresh").onclick=()=>void refresh();
 $("auth").onsubmit=e=>{e.preventDefault();token=$<HTMLInputElement>("token").value;$<HTMLInputElement>("token").value="";void refresh();};
 $("previous-page").onclick=()=>{if(page>0){page--;void refresh();}};
@@ -172,4 +203,13 @@ addEventListener("keydown",e=>{if(e.key==="Escape"&&isExpanded()){e.preventDefau
 addEventListener("storage",e=>{if(e.key==="pa-settings"||e.key===null){syncTheme();chart?.setTheme(theme());}});
 addEventListener("pageshow",()=>{syncTheme();chart?.setTheme(theme());});
 declare function syncTheme():void;
-void refresh();setInterval(()=>{if(!document.hidden)void refresh();},6000);
+refresh();
+setInterval(()=>{
+  if(!document.hidden&&$("auth").hidden&&(!current||current.status==="active"))void refreshDetail();
+},LIVE_POLL_MS);
+setInterval(()=>{
+  if(document.hidden)return;
+  void refreshGames();
+  if(current&&current.status!=="active")void refreshDetail();
+},LIST_POLL_MS);
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)refresh();});

@@ -18,7 +18,18 @@ export async function apiRequest(request:Request,service:GameService,owner:strin
         const match=p.match(/^\/api\/ai\/games\/([^/]+)(?:\/trades\/(\d+)\/chart)?$/);
         if(match) {
           const id=decodeURIComponent(match[1]);
-          data=match[2]?await service.tradeChart(owner,id,Number(match[2])):monitorState(await service.get(owner,id));
+          if(match[2])data=await service.tradeChart(owner,id,Number(match[2]));
+          else {
+            const since=url.searchParams.get("sinceRevision");
+            if(since!==null&&(!/^\d+$/.test(since)||!Number.isSafeInteger(Number(since))))
+              return new Response("Invalid revision",{status:400});
+            const session=await service.get(owner,id);
+            // Authorization and ownership are checked before comparing revisions.
+            // Returning no body avoids recomputing indicators and serializing candles.
+            if(since!==null&&Number(since)===session.revision)
+              return new Response(null,{status:204,headers:{"cache-control":"no-store"}});
+            data=monitorState(session);
+          }
         }
       }
       return data===null?new Response("Chart or game not found",{status:404}):Response.json(data,{headers:{"cache-control":"no-store"}});
