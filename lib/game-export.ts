@@ -83,6 +83,8 @@ export function summaryCsv(s: Summary) {
       "target_profit_percent",
       "target_profit_usdt",
       "max_equity_drawdown_percent",
+      "challenge_seed",
+      "chart_seeds",
     ],
     [
       s.id,
@@ -116,6 +118,8 @@ export function summaryCsv(s: Summary) {
         ? percentToMoney(startingBalanceOf(s), s.challenge.targetProfitPercent)
         : null,
       s.maxEquityDrawdown,
+      s.seed,
+      s.chartSeeds?.join(";"),
     ],
   ]);
 }

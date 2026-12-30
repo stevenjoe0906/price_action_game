@@ -117,6 +117,9 @@ export type Fill = {
   fee: number;
 };
 export type Game = {
+  seed?: string;
+  seeded?: boolean;
+  chartSeeds?: string[];
   mode?: GameMode;
   challenge?: ChallengeConfig;
   tradeLimit?: number;
@@ -712,7 +715,10 @@ function settleChart(original: Game, reason: string): Game {
 }
 export function finishChart(original: Game): Game {
   const g = settleChart(original, "End of chart");
-  if (g.status === "active") g.status = "chart-ended";
+  if (g.status === "active") {
+    if (g.seeded) { g.status = "finished"; g.outcome = "abandoned"; }
+    else g.status = "chart-ended";
+  }
   return g;
 }
 export function finishGame(original: Game): Game {
@@ -725,6 +731,7 @@ export function canRefreshChart(game: Game | null): boolean {
   return (
     !!game &&
     game.status !== "finished" &&
+    !game.seeded &&
     !game.position &&
     !game.orders.length
   );
@@ -735,6 +742,7 @@ export function refreshChart(
   time: number,
   source?: TradeSource,
 ): Game {
+  if (original.seeded) throw new Error("Refresh is disabled for seeded challenges.");
   if (!canRefreshChart(original))
     throw new Error(
       "Close the position and cancel pending orders before refreshing the chart.",

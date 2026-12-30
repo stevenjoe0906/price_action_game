@@ -18,6 +18,7 @@ import {
   validChallenge,
   type GameMode,
 } from "@/lib/challenge";
+import { attachChallengeSeed, decodeChallengeSeed, verifySeedCandles, MAX_SEED_LENGTH, type ChallengeSeed } from "@/lib/challenge-seed";
 import { tradeBalances } from "@/lib/game-export";
 import {
   screenshotId,
@@ -85,6 +86,8 @@ import {
   MARKET_SYMBOLS,
   validMarketSelection,
   randomSession,
+  restoreSeedSession,
+  pinChartEnd,
   seconds,
   type Interval,
   type MarketSession,
@@ -435,12 +438,15 @@ export default function TradingGame() {
   const [marginPercent, setMarginPercent] = useState(String(settings.risk));
   const [positionSL, setPositionSL] = useState("");
   const [positionTP, setPositionTP] = useState("");
+  const [seedInput, setSeedInput] = useState("");
+  const [pendingSeed, setPendingSeed] = useState<{ value: string; decoded: ChallengeSeed } | null>(null);
   const [modal, setModal] = useState<
     | "settings"
     | "history"
     | "rules"
     | "chart-help"
     | "restart"
+    | "seed-confirm"
     | "give-up"
     | "clear-history"
     | null
@@ -631,8 +637,13 @@ export default function TradingGame() {
         ...recovery.session,
         candles: recovery.candles.slice(0, recovery.anchor),
       };
+      const restoredGame = recovery.game.challenge && !recovery.game.seed
+        ? attachChallengeSeed(recovery.game, pinChartEnd(recoveredSession))
+        : recovery.game;
+      if (restoredGame.seed && recoveredSession.endTime === undefined)
+        recoveredSession.endTime = pinChartEnd(recoveredSession).endTime;
       activeId.current = recovery.id;
-      gameRef.current = recovery.game;
+      gameRef.current = restoredGame;
       sessionRef.current = recoveredSession;
       candlesRef.current = recovery.candles;
       drawingsRef.current = recovery.drawings;
@@ -640,7 +651,7 @@ export default function TradingGame() {
       chartTradeStart.current = recovery.chartTradeStart;
       buffer.current = [];
       summarySaved.current = false;
-      setGame(recovery.game);
+      setGame(restoredGame);
       setSession(recoveredSession);
       setCandles(recovery.candles);
       setPlaying(false);
@@ -739,7 +750,7 @@ export default function TradingGame() {
       hold.current = null;
     }
   }, [modal]);
-  const loadChart = async (mode: "new" | "refresh" | "restart") => {
+  const loadChart = async (mode: "new" | "refresh" | "restart", shared?: { value: string; decoded: ChallengeSeed }) => {
     if (!restored || locked.current || capturing.current) return;
     if (mode === "refresh" && !canRefreshChart(gameRef.current)) return;
     locked.current = true;
@@ -749,12 +760,18 @@ export default function TradingGame() {
     hold.current = null;
     setError("");
     try {
-      const s = await randomSession(
-        settingsRef.current.interval,
-        setLoadMessage,
-        undefined,
-        settingsRef.current.enabledMarkets,
-      );
+      const currentSettings = settingsRef.current;
+      const isChallenge = mode === "refresh" ? !!gameRef.current?.challenge : modeOf(currentSettings) === "challenge";
+      let s = shared
+        ? await restoreSeedSession(shared.decoded, setLoadMessage)
+        : await randomSession(
+            currentSettings.interval,
+            setLoadMessage,
+            undefined,
+            currentSettings.enabledMarkets,
+          );
+      if (shared) verifySeedCandles(shared.decoded, s);
+      if (isChallenge) s = pinChartEnd(s);
       const last = s.candles[s.candles.length - 1];
       const source = {
         factor: s.factor,
@@ -787,20 +804,21 @@ export default function TradingGame() {
           // Finish and capture on the old chart before replacing it.
           await commit(ended);
         }
-        const currentSettings = settingsRef.current;
         g = createGame(
           last.close,
           last.time,
-          currentSettings.startingBalance,
+          shared?.decoded.challenge.startingBalance ?? currentSettings.startingBalance,
           source,
-          modeOf(currentSettings) === "challenge"
+          shared?.decoded.challenge ?? (modeOf(currentSettings) === "challenge"
             ? challengeConfigOf(currentSettings)
-            : undefined,
+            : undefined),
           currentSettings.tradeLimit,
         );
         activeId.current = activeGameId();
         summarySaved.current = false;
       }
+      g = attachChallengeSeed(g, s, shared?.value);
+      if (mode !== "refresh") setSeedInput("");
       sessionRef.current = s;
       candlesRef.current = s.candles;
       drawingsRef.current = emptyDrawings;
@@ -824,6 +842,27 @@ export default function TradingGame() {
       setLoading(false);
     }
   };
+  const startNewGame = () => {
+    if (modeOf(settingsRef.current) !== "challenge" || !seedInput.trim()) {
+      void loadChart("new");
+      return;
+    }
+    try {
+      const value = seedInput.trim();
+      const decoded = decodeChallengeSeed(value);
+      setError("");
+      setPendingSeed({ value, decoded });
+      setModal("seed-confirm");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Invalid Challenge seed.");
+    }
+  };
+  const seedField = (disabled: boolean) => (
+    <input className="challenge-seed-input" aria-label="Challenge seed"
+      placeholder="Seed (optional)" value={seedInput} maxLength={MAX_SEED_LENGTH}
+      autoComplete="off" spellCheck={false} disabled={disabled}
+      onInput={(e) => setSeedInput(e.currentTarget.value)} />
+  );
   const step = useCallback(async () => {
     if (
       locked.current ||
@@ -1316,6 +1355,7 @@ export default function TradingGame() {
     setModal("settings");
   };
   const selectNextMode = (mode: GameMode) => {
+    if (mode !== "challenge") setSeedInput("");
     const updated = { ...settings, mode };
     setSettings(updated);
     try {
@@ -1369,6 +1409,7 @@ export default function TradingGame() {
       chartTradeStart.current = 0;
       summarySaved.current = false;
       setGame(null);
+      setSeedInput("");
       setSession(null);
       setCandles([]);
       setTicket(false);
@@ -1673,10 +1714,12 @@ export default function TradingGame() {
                   onChange={selectNextMode}
                   disabled={loading || !restored}
                 />
+                <div className={modeOf(settings) === "challenge" ? "seed-start-row" : "seed-controls-none"}>
+                {modeOf(settings) === "challenge" && seedField(loading || !restored)}
                 <button
                   className="primary-button large"
                   disabled={loading || !restored}
-                  onClick={() => void loadChart("new")}
+                  onClick={startNewGame}
                 >
                   {loading ? (
                     <span className="spinner" />
@@ -1690,6 +1733,7 @@ export default function TradingGame() {
                       : "Start a new game"}
                   {!loading && <Icon name="arrow" />}
                 </button>
+                </div>
               </div>
             )}
             {loading && candles.length > 0 && (
@@ -1742,9 +1786,11 @@ export default function TradingGame() {
                   className="next-button repick"
                   disabled={!refreshEnabled}
                   title={
-                    !canRefreshChart(game)
-                      ? "Close positions and cancel pending orders to refresh the chart."
-                      : "Find another chart without resetting your game"
+                    game?.seeded
+                      ? "Refresh is disabled for seeded challenges."
+                      : !canRefreshChart(game)
+                        ? "Close positions and cancel pending orders to refresh the chart."
+                        : "Find another chart without resetting your game"
                   }
                   onClick={() => void loadChart("refresh")}
                 >
@@ -1795,9 +1841,11 @@ export default function TradingGame() {
                 </span>
               </div>
               <span className="muted">
-                {!canRefreshChart(game) && game?.status === "active"
-                  ? "Refresh locked while orders or positions are open"
-                  : "Your decisions, recorded."}
+                {game?.seeded
+                  ? "Shared chart · Refresh disabled"
+                  : !canRefreshChart(game) && game?.status === "active"
+                    ? "Refresh locked while orders or positions are open"
+                    : "Your decisions, recorded."}
               </span>
             </div>
             <div className="activity-content">
@@ -2263,6 +2311,13 @@ export default function TradingGame() {
                 ]),
               )}
             />
+            {game?.seed && <SeedCopies seeds={[game.seed]} notify={setToast} />}
+            {game?.seeded && game.challenge && session && (
+              <div className="temporary-challenge-parameters">
+                <h3>Shared challenge parameters</h3>
+                <ChallengeParameters challenge={game.challenge} symbol={session.symbol ?? "BTCUSDT"} interval={session.interval} />
+              </div>
+            )}
             <div className="game-actions">
               {game?.status === "finished" ? (
                 <>
@@ -2274,13 +2329,16 @@ export default function TradingGame() {
                       ariaLabel="Next game mode"
                     />
                   </div>
-                  <button
-                    className="finish-button sidebar-action"
-                    disabled={loading || !!captureJob}
-                    onClick={() => void loadChart("new")}
-                  >
-                    <Icon name="refresh" size={16} /> New game
-                  </button>
+                  <div className={modeOf(settings) === "challenge" ? "seed-start-row sidebar-seed-row" : "seed-controls-none"}>
+                    {modeOf(settings) === "challenge" && seedField(loading || !!captureJob)}
+                    <button
+                      className="finish-button sidebar-action"
+                      disabled={loading || !!captureJob}
+                      onClick={startNewGame}
+                    >
+                      <Icon name="refresh" size={16} /> New game
+                    </button>
+                  </div>
                 </>
               ) : (
                 <>
@@ -2316,6 +2374,24 @@ export default function TradingGame() {
             <Icon name="close" size={15} />
           </button>
         </div>
+      )}
+      {modal === "seed-confirm" && pendingSeed && (
+        <Modal title="Seeded Challenge" close={() => { setModal(null); setPendingSeed(null); }}>
+          <p>This seed restores a shared historical chart and Challenge rules, so you can trade under the same conditions as other players.</p>
+          <div className="seed-confirm-parameters">
+            <ChallengeParameters challenge={pendingSeed.decoded.challenge} symbol={pendingSeed.decoded.symbol} interval={pendingSeed.decoded.interval} />
+          </div>
+          <p className="modal-note">These parameters apply only to this game. Your saved settings and personal risk management are unchanged. Chart refresh is disabled.</p>
+          <div className="restart-actions">
+            <button className="secondary-button" onClick={() => { setModal(null); setPendingSeed(null); }}>Cancel</button>
+            <button className="primary-button" onClick={() => {
+              const shared = pendingSeed;
+              setModal(null);
+              setPendingSeed(null);
+              void loadChart("new", shared);
+            }}>Start game</button>
+          </div>
+        </Modal>
       )}
       {modal === "restart" && (
         <Modal title="Restart game?" close={() => setModal(null)}>
@@ -2973,6 +3049,34 @@ export default function TradingGame() {
     </main>
   );
 }
+function ChallengeParameters({ challenge, symbol, interval }: {
+  challenge: import("@/lib/challenge").ChallengeConfig; symbol: string; interval: Interval;
+}) {
+  return <>
+    <Detail label="Asset" value={symbol} />
+    <Detail label="Interval" value={interval} />
+    <Detail label="Starting balance" value={`$${money(challenge.startingBalance)}`} />
+    <Detail label="Max drawdown" value={`${challenge.maxDrawdownPercent}% ($${money(challenge.startingBalance - drawdownFloor(challenge))})`} />
+    <Detail label="Target profit" value={`${challenge.targetProfitPercent}% ($${money(profitTarget(challenge) - challenge.startingBalance)})`} />
+  </>;
+}
+
+function SeedCopies({ seeds, notify }: { seeds: string[]; notify?: (message: string) => void }) {
+  const [message, setMessage] = useState("");
+  return <div className="challenge-seed-copies">
+    {seeds.map((seed, i) => <div className="challenge-seed-copy" key={i}>
+      <input readOnly value={seed} aria-label={seeds.length > 1 ? `Chart ${i + 1} seed` : "Current chart seed"} onFocus={(event) => event.currentTarget.select()} />
+      <button className="secondary-button" onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(seed);
+          (notify ?? setMessage)("Seed copied.");
+        } catch { (notify ?? setMessage)("Select and copy the seed manually."); }
+      }}>Copy seed</button>
+    </div>)}
+    {message && <small role="status">{message}</small>}
+  </div>;
+}
+
 function Detail({
   label,
   value,
@@ -3050,6 +3154,7 @@ function SummaryView({ summary: s }: { summary: Summary }) {
   return (
     <>
       <SummaryExport summary={s} />
+      {s.seed && <SeedCopies seeds={s.chartSeeds?.length ? s.chartSeeds : [s.seed]} />}
       <div className="summary-overview">
         <div className="summary-account">
           <div className="summary-mode">

@@ -1,5 +1,6 @@
 import { GameService, MAX_COMMENT_LENGTH, numeric, state, type Args } from "./session";
 import { chartPng } from "./chart";
+import { MAX_SEED_LENGTH } from "../lib/challenge-seed";
 import { INTERVALS, MARKET_SYMBOLS } from "../lib/market";
 
 type Property = Record<string,unknown>;
@@ -20,8 +21,8 @@ function tool(name:string,description:string,properties:Record<string,Property>,
 }
 const mutation={gameId,revision};
 export const tools=[
-  tool("start_game","Start an independent simulated trading game with historical market data. Defaults: Challenge, $5,000, static 3% drawdown, 10% realized profit target, 5m. Prices normalized to 100. No real orders or money.",
-    {mode:enumeration("Game mode.",["classic","challenge"]),interval,symbol,startingBalance:integer("Simulated starting balance.",{minimum:10,maximum:100000}),
+  tool("start_game","Start an independent simulated trading game with historical market data. Defaults: Challenge, $5,000, static 3% drawdown, 10% realized profit target, 5m. Prices normalized to 100. For a seeded Challenge, the seed restores the chart and overrides challenge settings; refresh is disabled. No real orders or money.",
+    {mode:enumeration("Game mode.",["classic","challenge"]),seed:{type:"string",maxLength:MAX_SEED_LENGTH,description:"Optional encoded Challenge seed copied from the website or another game. Restores shared chart and challenge rules; personal order risk remains independent."},interval,symbol,startingBalance:integer("Simulated starting balance.",{minimum:10,maximum:100000}),
       maxDrawdownPercent:number("Static maximum drawdown percent.",{exclusiveMinimum:0,maximum:100}),targetProfitPercent:number("Realized profit target percent.",{exclusiveMinimum:0}),
       tradeLimit:integer("Completed trades required in Classic.",{minimum:5,maximum:100})},[]),
   tool("list_games","List your own saved simulated game sessions and performance.",{},[],true),
@@ -45,7 +46,7 @@ export const tools=[
   tool("cancel_order","Cancel one pending order without counting it as a completed trade.",{...mutation,orderId:integer("Pending order ID",{minimum:1})},["gameId","orderId"]),
   tool("close_position","Close all or a fraction of the open position at simulated market price. Provide a decision comment to explain a discretionary exit.",{...mutation,fraction:number("Fraction of position to close; default 1.",{exclusiveMinimum:0,maximum:1}),
     comment:comment("Brief price-action rationale for the full or partial exit, based on currently revealed candles.")},["gameId"]),
-  tool("refresh_chart","Load a new blind historical chart in the same game. Requires no position or pending orders. Preserves balance and trade history.",{...mutation,interval,symbol},["gameId"]),
+  tool("refresh_chart","Load a new blind historical chart in the same game. Requires no position or pending orders. Not available for seeded challenges. Preserves balance and trade history.",{...mutation,interval,symbol},["gameId"]),
   tool("get_trade_history","Review completed trade cycles, including gross P&L, fees, net P&L, recorded exit reason, AI decision comments and planned reward-risk. Date and instrument are hidden.",
     {gameId,offset:integer("Pagination offset",{minimum:0}),limit:integer("Maximum trades",{minimum:1,maximum:100})},["gameId"],true),
   tool("get_statistics","Read realized results, equity, fees, win rate, drawdown and challenge outcome.",{gameId},["gameId"],true),
@@ -67,7 +68,7 @@ export async function mcpRequest(request:Request,service:GameService,owner:strin
   if(!owner&&!discoveryAllowed)return new Response("Authentication required",{status:401,headers:{"WWW-Authenticate":"Bearer"}});
   const id=rpc.id??null;
   if(rpc.method==="server/discover")return json(id,{supportedVersions:["2026-07-28"],capabilities:{tools:{}}});
-  if(rpc.method==="initialize")return json(id,{protocolVersion:protocols.includes(rpc.params?.protocolVersion??"")?rpc.params!.protocolVersion:protocols[1],capabilities:{tools:{}},serverInfo:{name:"price-action-game",version:"1.0.0"},instructions:"Historical trading simulator. All orders are simulated; no real funds. Visible chart prices are normalized."});
+  if(rpc.method==="initialize")return json(id,{protocolVersion:protocols.includes(rpc.params?.protocolVersion??"")?rpc.params!.protocolVersion:protocols[1],capabilities:{tools:{}},serverInfo:{name:"price-action-game",version:"1.0.0"},instructions:"Historical trading simulator. All orders are simulated; no real funds. Visible chart prices are normalized. Supply an optional seed to start_game to reproduce a shared Challenge; never inspect the encoded history to look ahead."});
   if(rpc.method==="notifications/initialized"||rpc.method==="notifications/cancelled")return new Response(null,{status:202});
   if(rpc.method==="ping")return json(id,{});
   if(rpc.method==="tools/list")return json(id,{tools});

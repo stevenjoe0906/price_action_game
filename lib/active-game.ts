@@ -1,4 +1,5 @@
 import { validChallenge } from "./challenge";
+import { decodeChallengeSeed, verifySeedCandles } from "./challenge-seed";
 import { emptyDrawings, type Drawing, type DrawingHistory } from "./drawings";
 import {
   validStartingBalance,
@@ -272,6 +273,16 @@ export function loadActiveGame(): ActiveGameSnapshot | null {
     candles[value.anchor - 1].time !== value.session.cursor
   )
     throw invalid();
+  if (value.game.seeded) {
+    try {
+      const seed = decodeChallengeSeed(value.game.seed);
+      const c = value.game.challenge;
+      if (!c || c.startingBalance !== seed.challenge.startingBalance ||
+        c.maxDrawdownPercent !== seed.challenge.maxDrawdownPercent ||
+        c.targetProfitPercent !== seed.challenge.targetProfitPercent) throw invalid();
+      verifySeedCandles(seed, { ...value.session, candles: candles.slice(0, value.anchor) });
+    } catch { throw invalid(); }
+  }
   return {
     id: value.id,
     game: value.game,

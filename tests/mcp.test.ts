@@ -5,6 +5,7 @@ import { SqliteStore } from "../mcp/sqlite";
 import { mcpRequest } from "../mcp/protocol";
 import { chartPng } from "../mcp/chart";
 import { advance, submitOrder, createGame } from "../lib/engine";
+import { attachChallengeSeed } from "../lib/challenge-seed";
 import { DEFAULT_CHALLENGE } from "../lib/challenge";
 import type { MarketSession } from "../lib/market";
 
@@ -35,7 +36,7 @@ test("MCP uses the existing engine, never emits hidden dates, symbols, factors o
   const stepped=await service.run("steven","advance_until",{gameId:id,maxBars:20}) as ReturnType<typeof state>;
   assert.equal(stepped.barsAdvanced,2);assert.equal(stepped.totalTrades,1);assert.equal(stepped.lastPrice,101);
   const actual=(await service.get("steven",id)).game;
-  assert.deepEqual(actual,advance(advance(expected,next[0]),next[1]));
+  assert.deepEqual(actual,advance(advance(attachChallengeSeed(expected,await replay.start("5m")),next[0]),next[1]));
   assert.equal(actual.trades[0].reason,"Take profit");
   assert.deepEqual(actual.trades[0].decisions,[{action:"Entry",comment:"Test of a bullish setup.",bar:0}]);
   assert.ok(!JSON.stringify(stepped).includes('"close":130'));
