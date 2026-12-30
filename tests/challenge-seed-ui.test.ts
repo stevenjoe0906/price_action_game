@@ -102,6 +102,7 @@ test("Challenge seed entry confirms temporary rules, leaves preferences intact, 
   try {
     await act(async () => root.render(createElement(TradingGame)));
     assert.equal(input(), null);
+    assert.equal(doc.querySelector("#prepare-seed-tip"), null);
     await act(async () =>
       doc
         .querySelector<HTMLInputElement>(
@@ -110,6 +111,9 @@ test("Challenge seed entry confirms temporary rules, leaves preferences intact, 
         .click(),
     );
     assert.ok(input());
+    const prepareTip = doc.getElementById("prepare-seed-tip")!;
+    assert.equal(input()!.getAttribute("aria-describedby"), prepareTip.id);
+    assert.match(prepareTip.textContent!, /shared seed.*same chart.*random chart/);
     await type("bad seed");
     await click("Start a new game");
     assert.match(doc.querySelector(".error-banner")!.textContent!, /seed/i);
@@ -146,6 +150,12 @@ test("Challenge seed entry confirms temporary rules, leaves preferences intact, 
         .value,
       seed,
     );
+    const seedSection = doc.querySelector(".challenge-seed-section")!;
+    assert.equal(seedSection.querySelector("h3")!.textContent, "Challenge seed");
+    assert.match(seedSection.querySelector("p")!.textContent!, /Copy and share this seed.*same chart and rules/);
+    assert.ok(seedSection.querySelector('[aria-label="Current chart seed"]'));
+    assert.ok(button("Copy seed", seedSection));
+    assert.equal(doc.getElementById("prepare-seed-tip"), null);
     const preferences = JSON.parse(localStorage.getItem("pa-settings")!);
     assert.equal(preferences.startingBalance, 5000);
     assert.equal(preferences.interval, "15m");
@@ -164,6 +174,7 @@ test("Challenge seed entry confirms temporary rules, leaves preferences intact, 
       seed,
     );
     assert.equal(requests, 1);
+    assert.ok(doc.querySelector(".challenge-seed-section .challenge-seed-tip"));
     assert.doesNotMatch(
       doc.querySelector(".temporary-challenge-parameters")!.textContent!,
       /Asset|ETHUSDT/,

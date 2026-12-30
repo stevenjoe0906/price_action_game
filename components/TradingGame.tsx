@@ -857,9 +857,9 @@ export default function TradingGame() {
       setError(e instanceof Error ? e.message : "Invalid Challenge seed.");
     }
   };
-  const seedField = (disabled: boolean) => (
+  const seedField = (disabled: boolean, describedBy?: string) => (
     <input className="challenge-seed-input" aria-label="Challenge seed"
-      placeholder="Seed (optional)" value={seedInput} maxLength={MAX_SEED_LENGTH}
+      aria-describedby={describedBy} placeholder="Seed (optional)" value={seedInput} maxLength={MAX_SEED_LENGTH}
       autoComplete="off" spellCheck={false} disabled={disabled}
       onInput={(e) => setSeedInput(e.currentTarget.value)} />
   );
@@ -1715,7 +1715,7 @@ export default function TradingGame() {
                   disabled={loading || !restored}
                 />
                 <div className={modeOf(settings) === "challenge" ? "seed-start-row" : "seed-controls-none"}>
-                {modeOf(settings) === "challenge" && seedField(loading || !restored)}
+                {modeOf(settings) === "challenge" && seedField(loading || !restored, "prepare-seed-tip")}
                 <button
                   className="primary-button large"
                   disabled={loading || !restored}
@@ -1734,6 +1734,11 @@ export default function TradingGame() {
                   {!loading && <Icon name="arrow" />}
                 </button>
                 </div>
+                {modeOf(settings) === "challenge" && (
+                  <p className="prepare-seed-tip" id="prepare-seed-tip">
+                    Paste a shared seed to play the same chart with the same challenge rules, or leave it empty for a random chart.
+                  </p>
+                )}
               </div>
             )}
             {loading && candles.length > 0 && (
@@ -2311,7 +2316,15 @@ export default function TradingGame() {
                 ]),
               )}
             />
-            {game?.seed && <SeedCopies seeds={[game.seed]} notify={setToast} />}
+            {game?.seed && (
+              <section className="challenge-seed-section" aria-labelledby="challenge-seed-heading">
+                <h3 id="challenge-seed-heading">Challenge seed</h3>
+                <p className="challenge-seed-tip">
+                  Copy and share this seed with friends or AI players. They can enter it when starting a Challenge to get the same chart and rules.
+                </p>
+                <SeedCopies seeds={[game.seed]} notify={setToast} />
+              </section>
+            )}
             {game?.seeded && game.challenge && session && (
               <div className="temporary-challenge-parameters">
                 <h3>Shared challenge parameters</h3>

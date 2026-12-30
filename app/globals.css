@@ -3791,7 +3791,29 @@ select {
 .sidebar-seed-row { width: 100%; }
 .sidebar-seed-row > button { width: auto; min-height: 44px; }
 .seed-controls-none > .sidebar-action { flex: 1 1 auto; width: auto; min-height: 44px; }
+.prepare-seed-tip {
+  width: min(36rem, 100%);
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+.challenge-seed-section {
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  margin-top: 8px;
+  padding: 14px 17px;
+}
+.challenge-seed-section h3 { font-size: 0.925rem; font-weight: 500; margin: 0 0 6px; }
+.challenge-seed-tip {
+  color: var(--muted);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  margin: 0 0 10px;
+}
 .challenge-seed-copies { padding: 8px 17px; }
+.challenge-seed-section .challenge-seed-copies { padding: 0; }
+.challenge-seed-section + .temporary-challenge-parameters { border-top: 0; }
 .challenge-seed-copy + .challenge-seed-copy { margin-top: 6px; }
 .temporary-challenge-parameters {
   border-top: 1px solid var(--border);
