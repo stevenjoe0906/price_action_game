@@ -85,6 +85,19 @@ for(const [name,store] of [["SQLite",()=>new SqliteStore(":memory:")],["D1",d1Fi
     assert.equal((await apiRequest(new Request(path),service,"other")).status,404);
     assert.deepEqual(await (await apiRequest(new Request(path),service,"one")).json(),full);
     assert.equal((await apiRequest(new Request(path,{method:"POST"}),service,"one")).status,405);
+    const livePath="https://test/api/ai/games/"+gameId;
+    const poll=livePath+"?sinceRevision="+updated.revision;
+    const unchanged=await apiRequest(new Request(poll),service,"one");
+    assert.equal(unchanged.status,204);assert.equal(await unchanged.text(),"");
+    assert.equal(unchanged.headers.get("cache-control"),"no-store");
+    assert.equal((await apiRequest(new Request(poll),service,null)).status,401);
+    assert.equal((await apiRequest(new Request(poll),service,"other")).status,404);
+    assert.equal((await apiRequest(new Request(livePath+"?sinceRevision=-1"),service,"one")).status,400);
+    await service.run("one","next_bar",{gameId});
+    const changed=await service.get("one",gameId);
+    const response=await apiRequest(new Request(poll),service,"one");
+    assert.equal(response.status,200);assert.deepEqual(await response.json(),monitorState(changed));
+    assert.equal((await apiRequest(new Request(livePath),service,"one")).status,200);
     assert.ok(monitorState(updated).trades.every(t=>t.chartAvailable));
     assert.deepEqual(monitorState(updated).trades[0].decisions,[
       {action:"Entry",comment:"Entry setup on the revealed chart.",bar:0},

@@ -19,7 +19,7 @@ test("monitor focuses a trade on the continuous replay, updates without refocusi
     }
   }]});
   const html=readFileSync(new URL("../public/ai.html",import.meta.url),"utf8");
-  const dom=new JSDOM(html,{url:"https://game.test/ai.html",runScripts:"dangerously"});
+  const dom=new JSDOM(html,{url:"https://game.test/ai.html",runScripts:"dangerously",pretendToBeVisual:true});
   const w=dom.window,d=w.document;
   const trade={id:7,number:2,side:"long",entry:100,exit:102,fees:1,net:19,reason:"Take profit",plannedRatio:2,chartAvailable:true,
     decisions:[{action:"Entry",bar:0,executionBar:1,comment:"Buy above support. <img src=x onerror=alert(1)>"},
@@ -29,7 +29,22 @@ test("monitor focuses a trade on the continuous replay, updates without refocusi
     candles:[{bar:0,open:100,high:101,low:99,close:100,ema20:100},{bar:1,open:100,high:103,low:100,close:102,ema20:101}],
     executions:[{bar:0,side:"long",price:100},{bar:1,side:"short",price:102}],trades:[legacyTrade,trade]};
   const review={chartNumber:1,interval:"5m",candles:state.candles,executions:state.executions,focus:{startBar:0,endBar:1}};
-  w.fetch=async(path:any)=>Response.json(String(path).includes("/trades/")?review:String(path).includes("?offset=")?[state]:state);
+  // Drive the real interval callbacks deterministically (no wall-clock sleeps).
+  const ticks=new Map<number,()=>void>();
+  w.setInterval=((callback:()=>void,delay:number)=>{ticks.set(delay,callback);return ticks.size;}) as typeof w.setInterval;
+  let listRequests=0,detailRequests=0,unchangedResponses=0;
+  let slowList:Promise<Response>|null=null,slowDetail:Promise<Response>|null=null;
+  w.fetch=async(path:any)=>{
+    const url=new URL(String(path),w.location.href);
+    if(url.pathname.includes("/trades/"))return Response.json(review);
+    if(url.searchParams.has("offset")){listRequests++;return slowList??Response.json([state]);}
+    detailRequests++;
+    if(slowDetail)return slowDetail;
+    if(url.searchParams.get("sinceRevision")===String(state.revision)){
+      unchangedResponses++;return new Response(null,{status:204});
+    }
+    return Response.json(state);
+  };
   const wait=async(fn:()=>boolean)=>{for(let i=0;i<100;i++){if(fn())return;await new Promise(r=>setTimeout(r,5));}assert.fail("UI state did not update");};
   const calls=()=> (w as any).chartCalls as {data:any;key:string;position:any}[];
   const click=(id:string)=> (d.getElementById(id) as HTMLButtonElement).click();
@@ -72,5 +87,36 @@ test("monitor focuses a trade on the continuous replay, updates without refocusi
     w.dispatchEvent(new w.StorageEvent("storage",{key:"pa-settings"}));
     assert.equal((w as any).chartTheme,"light");
     assert.equal(d.documentElement.dataset.theme,"light");
+    // The active candle feed runs every second, even while the old six-second
+    // session-list request is still in flight.
+    const liveTick=ticks.get(1000)!,listTick=ticks.get(6000)!;
+    assert.ok(liveTick);assert.ok(listTick);
+    let releaseList!:(r:Response)=>void;
+    slowList=new Promise(resolve=>{releaseList=resolve;});
+    const previousListRequests=listRequests;
+    listTick();assert.equal(listRequests,previousListRequests+1);
+    state.revision++;state.barsAdvanced++;
+    state.candles=[...review.candles,{bar:3,open:109,high:112,low:108,close:111,ema20:103}];
+    liveTick();
+    await wait(()=>calls().at(-1)?.data.candles.at(-1)?.bar===3);
+    assert.equal(listRequests,previousListRequests+1,"chart polling must not fetch the game list");
+    const rendered=calls().length,unchanged=unchangedResponses;
+    liveTick();await wait(()=>unchangedResponses>unchanged);
+    await new Promise(resolve=>setTimeout(resolve,0));
+    assert.equal(calls().length,rendered,"unchanged revision must not redraw the chart");
+    let releaseDetail!:(r:Response)=>void;
+    slowDetail=new Promise(resolve=>{releaseDetail=resolve;});
+    const beforeDetail=detailRequests;
+    liveTick();liveTick();liveTick();
+    assert.equal(detailRequests,beforeDetail+1,"slow detail requests must not overlap");
+    releaseDetail(new Response(null,{status:204}));slowDetail=null;
+    releaseList(Response.json([state]));slowList=null;
+    await new Promise(resolve=>setTimeout(resolve,0));
+    Object.defineProperty(d,"hidden",{configurable:true,value:true});
+    const beforeHidden=detailRequests;
+    liveTick();listTick();assert.equal(detailRequests,beforeHidden);
+    Object.defineProperty(d,"hidden",{configurable:true,value:false});
+    d.dispatchEvent(new w.Event("visibilitychange"));
+    assert.equal(detailRequests,beforeHidden+1,"returning to the tab should refresh immediately");
   }finally{w.close();}
 });
