@@ -4,8 +4,13 @@ import { JSDOM } from "jsdom";
 import { act, createElement } from "react";
 import type { IChartApi, ISeriesApi } from "lightweight-charts";
 import ChartDrawings from "../components/ChartDrawings";
+import type { DrawingHistory } from "../lib/drawings";
 
-async function setup(stored?: string) {
+async function setup(stored?: string, initialHistory?: DrawingHistory) {
+  let committed: DrawingHistory | undefined;
+  const onHistoryChange = (history: DrawingHistory) => {
+    committed = history;
+  };
   const dom = new JSDOM('<div id="app"></div>', { url: "https://game.test" });
   const saved = new Map<string, PropertyDescriptor | undefined>();
   for (const [key, value] of Object.entries({
@@ -89,6 +94,8 @@ async function setup(stored?: string) {
           })),
           onInteract() {},
           onNavigationLock: lock,
+          initialHistory,
+          onHistoryChange,
         }),
       ),
     );
@@ -178,6 +185,7 @@ async function setup(stored?: string) {
     key,
     close,
     locked: () => locked,
+    committed: () => committed,
     svg: host.querySelector(".drawing-overlay")!,
     toolbar: host.querySelector<HTMLElement>(".drawing-toolbar")!,
   };
@@ -729,6 +737,40 @@ test("Gann Box previews five bounded quarter levels, resizes all corners, moves 
     ui.key(ui.dom.window.document.body, "Escape");
     assert.equal(ui.host.querySelectorAll('[data-kind="gann-box"]').length, 1);
     checkLevels(150, 400, 300, 100);
+  } finally {
+    ui.close();
+  }
+});
+
+test("recovered drawings retain text, undo/redo history and unique IDs on new edits", async () => {
+  const d = {
+    id: "drawing-12",
+    kind: "text" as const,
+    color: "black" as const,
+    text: "Recovered review",
+    from: { logical: 10, price: 90 },
+    to: { logical: 10, price: 90 },
+  };
+  const later = { ...d, id: "drawing-19", text: "Previous undo" };
+  const initial = { past: [[]], present: [d], future: [[d, later]] };
+  const ui = await setup(undefined, initial);
+  try {
+    assert.match(
+      ui.host.querySelector(".drawing-overlay")!.textContent!,
+      /Recovered review/,
+    );
+    assert.deepEqual(ui.committed(), initial);
+    ui.click("Redo drawing");
+    assert.deepEqual(ui.committed()!.present, [d, later]);
+    ui.click("Undo drawing");
+    assert.deepEqual(ui.committed()!.present, [d]);
+    ui.click("Text");
+    ui.pointer(ui.svg, "pointerdown", 200, 150);
+    ui.typeText("New note");
+    ui.click("Save text");
+    assert.equal(ui.committed()!.present[1].id, "drawing-20");
+    assert.equal(ui.committed()!.present[1].text, "New note");
+    assert.equal(ui.committed()!.future.length, 0);
   } finally {
     ui.close();
   }

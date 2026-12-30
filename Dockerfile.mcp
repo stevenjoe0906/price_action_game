@@ -1,0 +1,17 @@
+FROM node:24-alpine AS build
+WORKDIR /app
+RUN npm install --global pnpm@11.25.0
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+RUN pnpm install --frozen-lockfile
+COPY lib ./lib
+COPY mcp ./mcp
+RUN pnpm build:mcp
+
+FROM node:24-alpine AS runtime
+WORKDIR /app
+COPY --from=build /app/dist/mcp.mjs ./mcp.mjs
+RUN mkdir -p /app/data && chown node:node /app/data
+USER node
+ENV MCP_PORT=3004 MCP_DATA_DIR=/app/data
+EXPOSE 3004
+CMD ["node","mcp.mjs"]

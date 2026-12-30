@@ -19,7 +19,7 @@ This specification incorporates the decisions agreed on October 20, 2026. The im
 - **Refresh chart** is unlimited and available only when there is no position or pending order and the game is unfinished. Refreshing preserves balance, fees, trades and accumulated journal images, resets chart drawings and fills displayed on the chart, and does not count as a trade. A failed data load leaves the current chart intact.
 - No fixed future-candle limit. Reaching the last available closed candle cancels pending orders and closes the position at the last visible price with normal execution costs. Refresh to continue unless the game has finished.
 - Capture the visible chart automatically after every full position exit (manual, stop loss, take profit, reversal, forced exit, liquidation). Pause replay while the exit candle and annotations render. Include the price and time axes, candles, indicators, drawings, text, arrows, visible fill markers, chart header and visible chart toolbar. Do not capture future candles. Exits on the same revealed candle share its chart image. Store PNG blobs in IndexedDB and link to trades; if capture/storage fails, preserve the trade and report image availability.
-- Statistics lists completed trades with chart preview and PNG download. Provide **Export journal (ZIP)** with summary.csv, trades.csv, journal.json and available chart PNGs named by trade number and ID. Include per-trade market, interval, normalization factor, opened/closed time, P&L, fees, balance after exit, and screenshot filename; identify missing images. Retain the last ten saved game summaries per mode and support legacy records without screenshots. Active games remain unsaved on page reload.
+- Statistics lists completed trades with chart preview and PNG download. Provide **Export journal (ZIP)** with summary.csv, trades.csv, journal.json and available chart PNGs named by trade number and ID. Include per-trade market, interval, normalization factor, opened/closed time, P&L, fees, balance after exit, and screenshot filename; identify missing images. Retain the last ten saved game summaries per mode and support legacy records without screenshots. Unfinished games use the automatic local recovery checkpoint described below.
 
 ## Chart controls
 
@@ -85,7 +85,7 @@ This specification incorporates the decisions agreed on October 20, 2026. The im
 - Provide a persistent Light/Dark switch affecting the interface, native chart, and drawing colors.
 - Provide readable default typography and persistent -50%, -30%, -15%, default, +15%, +30%, and +50% display-size preferences, including chart labels.
 - Save settings and at most **10 completed-game summaries** in local browser storage.
-- **Do not save active games**. Refreshing/closing the page discards the active game.
+- **Automatically save one unfinished game locally** after each committed engine action, revealed candle, or annotation change. Restore it paused after browser reload, including game mode/rules, balance, fees, drawdown, positions, pending orders, fills, trades, screenshot references, current visible chart and annotations with undo/redo history. Do not persist unrevealed candles. Refresh chart preserves the account and resets the chart checkpoint; completion/restart archives with a stable game ID and Give up removes the checkpoint. Ignore an already archived checkpoint, reject damaged/incompatible data, and visibly warn on storage failure. Recovery is browser-local, not multi-tab synchronization.
 
 ## Layout and statistics
 

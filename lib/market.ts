@@ -54,6 +54,12 @@ export type MarketSession = {
 };
 type MarketCatalog = Partial<Record<MarketSymbol, string[]>>;
 let manifest: Promise<MarketCatalog | null> | null = null;
+let archiveFetch: (path: string) => Promise<Response> = (path) => fetch(path);
+/** Configure once for a server runtime; the browser continues using same-origin archives. */
+export function configureArchiveFetch(fetcher: (path: string) => Promise<Response>) {
+  archiveFetch = fetcher;
+  manifest = null;
+}
 const cache = new Map<string, Candle[]>();
 // Raw archives are shared across timeframes; bounded caches avoid tablet memory growth.
 const rawCache = new Map<string, Candle[]>();
@@ -72,7 +78,7 @@ async function rawMonth(
   }
   if (rawPending.has(key)) return rawPending.get(key)!;
   const task = (async () => {
-    const response = await fetch(`/data/${symbol}-5m-${month}.zip`);
+    const response = await archiveFetch(`/data/${symbol}-5m-${month}.zip`);
     if (!response.ok)
       throw new Error(
         `Historical archive ${symbol} ${month} is missing. Run pnpm data:download, then rebuild.`,
@@ -156,7 +162,7 @@ async function localMarkets(): Promise<MarketCatalog | null> {
   if (!manifest)
     manifest = (async () => {
       try {
-        const response = await fetch("/data/index.json");
+        const response = await archiveFetch("/data/index.json");
         if (!response.ok) return null;
         const data = await response.json();
         const clean = (months: unknown) =>
