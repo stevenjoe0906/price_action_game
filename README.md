@@ -323,3 +323,42 @@ Both limits can be entered in percent or USDT. Changing either unit updates the 
 The drawdown floor is fixed to the initial balance, not a trailing high-water mark. Equity includes open-position P&L and paid fees. Every replay candle and fill checks the floor; every realized balance change (including partial closes) checks the net profit target. With OHLC candles, adverse movement is evaluated conservatively before favorable movement; a closer stop closes exposure before a deeper adverse wick, while gaps use the opening price. The floor is inclusive and takes precedence over a simultaneous profit target. Final settlement pays normal slippage and fees, so losses may exceed the configured limit. A passed/failed challenge automatically pauses playback, cancels pending orders, settles remaining exposure, captures the exit chart and saves the journal. Liquidation counts as failed; a restart before either limit is reached archives an abandoned challenge. End of downloadable history preserves the game when the chart is refreshed.
 
 Statistics separates Classic and Challenge, retaining the ten newest saved games in each mode. Challenge records include configuration, outcome, peak-to-trough sampled equity drawdown, and the same trades, screenshots and export options as Classic. Pass rate excludes abandoned challenges; aggregated statistics describe the retained history. Older records are Classic. **Clear Statistics** requires confirmation and removes both modes' saved records and historical screenshots, while leaving settings, market data and any current active game intact.
+
+## AI player (MCP)
+
+The original browser trading game and AI sessions use the same `lib/engine.ts`, market replay and indicators. AI sessions have separate persistent server-side storage, and the MCP interface does not expose future candles, dates, source instruments or normalization factors. All trades are simulated.
+
+### Self-hosted Docker
+
+The existing web service remains unchanged when the optional MCP profile is disabled. To enable it, copy `.env.example` to `.env` if needed and set a random `MCP_TOKEN` of at least 32 characters (for example generate one with `openssl rand -hex 32`). Never commit the token.
+
+```bash
+docker compose --profile mcp up -d --build
+```
+
+The browser still uses port 3002. The Node MCP container binds port 3004 on localhost and stores independent sessions in the `mcp-data` volume (SQLite). It reads the web container's downloaded historical archives; if unavailable it requests public Binance archives. Use the example `deploy/host-nginx.conf` to proxy `/mcp` and `/api/ai/`. Use HTTPS end-to-end before exposing bearer credentials; do not send a bearer token over plaintext or a Cloudflare Flexible origin connection. MCP accepts `Authorization: Bearer <MCP_TOKEN>` and stateless JSON-RPC over HTTP, supporting both discovery and initialization. An MCP client must support bearer authentication; ChatGPT connection options depend on account/client support. Use `/healthz` on the container to check its status.
+
+The **AI Games** link opens a read-only monitor of sessions. On self-hosted deployments the monitor prompts for the MCP token, held only in memory.
+The monitor uses Lightweight Charts with EMA 20, relative bar numbers, live Buy/Sell fills (including additions and partial exits), and active entry/SL/TP lines. Its trade history opens the complete revealed replay chart and centers the selected trade's entry and exit, with all recorded executions and candles before and after the selected trade. Review never reveals unplayed candles or combines separate replay charts. The full-width monitor has an in-browser fullscreen chart mode and an auto-scale control; live charts restore automatic price scaling when a newly revealed candle would be clipped. The server appends normalized, revealed chart events transactionally with each session update, so the review is retained across chart refreshes, restarts and completed games. The archive is independent of the live 2,000-bar rolling window; historical charts can contain more bars. A chart can include multiple fills on the same revealed exit bar. No future candles, source instruments, dates, or normalization factors are exposed. AI sessions are paginated in the monitor.
+
+Existing Docker databases are upgraded on startup; Sites applies the new D1 migration automatically. Older trades can be recovered only when the original unrefreshed chart still includes their entry and exit candles. Other older records remain visible but have no review chart. Review charts are reconstructed from OHLC and fills, not stored as image files.
+
+
+### ChatGPT Sites
+
+The same Next.js static export is embedded in a Worker alongside the same MCP protocol and engine. The Sites deployment uses independent D1 storage, platform-authenticated caller identity, and public historical archives fetched by the Worker. It has no connection to the Docker server. The Site's plugin is provisioned when publishing with the MCP capability.
+
+```bash
+pnpm install --frozen-lockfile
+pnpm build:sites
+```
+
+Deploy `dist/server/index.js` using the Sites workflow and `.openai/hosting.json` (D1 binding `DB`, migrations in `drizzle/`). Private Sites provide signed-in user IDs for authorization. Do not copy the Site's project ID when creating a different Site.
+
+### MCP tools
+
+`start_game`, `list_games`, `get_game_state`, `resume_game`, `get_chart`, `next_bar`, `advance_until`, `place_order`, `modify_protection`, `cancel_order`, `close_position`, `refresh_chart`, `get_trade_history`, `get_statistics`, `finish_game`.
+
+`advance_until` advances at most 20 candles, stopping on an execution, order trigger, specified price touch or terminal state. Optional `revision` rejects stale decisions and compare-and-swap prevents concurrent double advancement. State returns normalized prices, relative bar numbers, and already revealed candles only. The chart PNG is derived only from revealed candles. A new random chart can be loaded once flat with no pending orders. Game settings and execution behavior are shared with the existing engine.
+
+`place_order` requires a non-empty `comment` (up to 1,000 characters): a brief decision summary, including the price-action setup and order/stop placement. `modify_protection` and `close_position` accept the same optional field for adjustments and full/partial exits. Comments are recorded when the action is submitted, not retrospectively; pending orders retain their rationale and placement bar when filled. The AI monitor's **AI comments** column and `get_trade_history` show the recorded decision history for each completed position cycle. System-triggered exits retain their original exit reason and older trades without comments display a dash. Existing clients must refresh their MCP tool schemas to include the new required argument.

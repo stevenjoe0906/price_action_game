@@ -45,6 +45,14 @@ export type Candle = {
   low: number;
   close: number;
 };
+/** A decision summary supplied by the caller before a simulated action.
+ * Bar numbers are relative to the replay, not market timestamps. */
+export type TradeDecision = {
+  action: "Entry" | "Addition" | "Opposite order" | "Protection update" | "Partial close" | "Close";
+  comment: string;
+  bar: number;
+  executionBar?: number;
+};
 export type Order = {
   /** Entry-plan reward/risk, quantity-weighted for additions; unchanged by exit edits. */
   plannedRatio?: number | null;
@@ -58,6 +66,8 @@ export type Order = {
   tp: number | null;
   qty: number;
   leverage: number;
+  comment?: string;
+  commentBar?: number;
 };
 export type Position = {
   /** Entry-plan reward/risk, quantity-weighted for additions; unchanged by exit edits. */
@@ -72,6 +82,7 @@ export type Position = {
   gross: number;
   fees: number;
   initialQty: number;
+  decisions?: TradeDecision[];
 };
 export type TradeSource = {
   factor?: number;
@@ -95,6 +106,7 @@ export type Trade = {
   opened: number;
   closed: number;
   reason: string;
+  decisions?: TradeDecision[];
 };
 export type Fill = {
   time: number;
@@ -138,6 +150,7 @@ export type OrderInput = {
   risk: number;
   /** Percentage of balance allocated as margin when SL is unset. */
   marginPercent?: number;
+  comment?: string;
 };
 const direction = (s: Side) => (s === "long" ? 1 : -1);
 const copy = (g: Game): Game => structuredClone(g);
@@ -241,7 +254,15 @@ function recordFill(
   g.fills.push({ time: g.time, side, qty, price, action, fee });
   return fee;
 }
-function close(g: Game, qty: number, price: number, reason: string) {
+function addDecision(p: Position, decision?: TradeDecision) {
+  if (decision) (p.decisions ??= []).push(decision);
+}
+function orderDecision(g: Game, o: Order, action: TradeDecision["action"]): TradeDecision | undefined {
+  if (!o.comment) return undefined;
+  const bar = o.commentBar ?? g.bars;
+  return { action, comment: o.comment, bar, ...(bar !== g.bars ? { executionBar: g.bars } : {}) };
+}
+function close(g: Game, qty: number, price: number, reason: string, decision?: TradeDecision) {
   const p = g.position!;
   qty = Math.min(qty, p.qty);
   const gross = (price - p.entry) * qty * direction(p.side);
@@ -256,6 +277,7 @@ function close(g: Game, qty: number, price: number, reason: string) {
   p.gross += gross;
   p.fees += fee;
   p.qty -= qty;
+  addDecision(p, decision);
   if (p.qty < 1e-8) {
     g.trades.push({
       id: g.nextId++,
@@ -272,6 +294,7 @@ function close(g: Game, qty: number, price: number, reason: string) {
       plannedRatio: p.plannedRatio ?? null,
       source: g.source,
       balance: g.balance,
+      ...(p.decisions?.length ? { decisions: p.decisions } : {}),
     });
     g.position = null;
     if (!g.challenge && g.trades.length >= tradeLimitOf(g)) {
@@ -329,7 +352,7 @@ function execute(g: Game, o: Order, price: number, mark = price): boolean {
   let qty = o.qty;
   if (candidate.position && candidate.position.side !== o.side) {
     const reduction = Math.min(qty, candidate.position.qty);
-    close(candidate, reduction, price, "Opposite order");
+    close(candidate, reduction, price, "Opposite order", orderDecision(candidate, o, "Opposite order"));
     qty -= reduction;
     checkChallenge(candidate, mark);
   }
@@ -366,6 +389,7 @@ function execute(g: Game, o: Order, price: number, mark = price): boolean {
       gross: p?.gross ?? 0,
       fees: (p?.fees ?? 0) + paid,
       initialQty: (p?.initialQty ?? 0) + qty,
+      ...(p?.decisions?.length ? { decisions: p.decisions } : {}),
       plannedRatio: !p
         ? (o.plannedRatio ?? null)
         : p.plannedRatio != null && o.plannedRatio != null
@@ -373,6 +397,7 @@ function execute(g: Game, o: Order, price: number, mark = price): boolean {
             (p.initialQty + qty)
           : null,
     };
+    addDecision(candidate.position, orderDecision(candidate, o, p ? "Addition" : "Entry"));
   }
   checkChallenge(candidate, mark);
   Object.assign(g, candidate);
@@ -488,6 +513,7 @@ export function submitOrder(original: Game, input: OrderInput): Game {
     entry,
     qty,
     triggered: false,
+    ...(input.comment ? { commentBar: g.bars } : {}),
     plannedRatio: profitLossRatio(input.side, sizingEntry, input.sl, input.tp),
   };
   if (input.type === "market") {
@@ -521,7 +547,7 @@ export function submitOrder(original: Game, input: OrderInput): Game {
   }
   return g;
 }
-export function closePosition(original: Game, fraction = 1): Game {
+export function closePosition(original: Game, fraction = 1, comment?: string): Game {
   const g = copy(original);
   if (g.status !== "active" || !g.position) return g;
   if (!Number.isFinite(fraction) || fraction <= 0 || fraction > 1)
@@ -531,6 +557,7 @@ export function closePosition(original: Game, fraction = 1): Game {
     g.position.qty * fraction,
     slip(g.last, g.position.side === "long" ? "short" : "long"),
     fraction === 1 ? "Manual close" : "Partial close",
+    comment ? { action: fraction === 1 ? "Close" : "Partial close", comment, bar: g.bars } : undefined,
   );
   checkChallenge(g, g.last);
   return g;
@@ -726,6 +753,7 @@ export function modifyProtection(
   original: Game,
   sl: number | null,
   tp: number | null,
+  comment?: string,
 ): Game {
   const g = copy(original);
   if (!g.position || g.status !== "active") return g;
@@ -744,6 +772,7 @@ export function modifyProtection(
     );
   g.position.sl = sl;
   g.position.tp = tp;
+  addDecision(g.position, comment ? { action: "Protection update", comment, bar: g.bars } : undefined);
   return g;
 }
 export function cancelOrder(original: Game, id: number): Game {

@@ -35,6 +35,7 @@ import ChartExecutionMarkers, {
 } from "./ChartExecutionMarkers";
 import ChartCrosshair from "./ChartCrosshair";
 import { createChartNavigation } from "@/lib/chart-navigation";
+import { followsLatest, keepLatestPriceVisible } from "@/lib/chart-price-follow";
 import { createOscillatorPanes } from "@/lib/chart-oscillators";
 import { calculateEMA, nextEMA } from "@/lib/indicators";
 import ChartOrderMenu from "./ChartOrderMenu";
@@ -353,6 +354,9 @@ export default function PriceChart({
     if (!series.current || !api.current || !candles.length) return;
     const changed =
       firstTime.current !== candles[0].time || candles.length < count.current;
+    const previousCount=count.current;
+    const range=api.current.timeScale().getVisibleLogicalRange();
+    const following=followsLatest(range,previousCount);
     if (changed || !count.current || candles.length > count.current + 1) {
       series.current.setData(
         candles.map((b) => ({ ...b, time: b.time as UTCTimestamp })),
@@ -372,11 +376,17 @@ export default function PriceChart({
       ema.current?.update({ time: b.time as UTCTimestamp, value });
       emaValue.current = value;
     }
-    if (changed || !count.current)
+    if (changed || !count.current) {
       api.current.timeScale().setVisibleLogicalRange({
         from: Math.max(0, candles.length - 110),
         to: candles.length + 7,
       });
+      api.current.priceScale("right").applyOptions({autoScale:true});
+    } else if (candles.length>previousCount && following) {
+      // If the user was manually scaling the live chart, a breakout must
+      // not leave newly revealed candles outside the visible price pane.
+      keepLatestPriceVisible(api.current,series.current,candles.at(-1)!,true);
+    }
     oscillators.current?.setCandles(candles);
     count.current = candles.length;
     firstTime.current = candles[0].time;
